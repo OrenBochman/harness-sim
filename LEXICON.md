@@ -212,3 +212,19 @@ in /usr/share/dict, and joins likely lowercase continuations of long lines.
 The available word lists can affect which corrections are applied.
 This is a heuristic. Check the original column for ambiguous spellings
 and paragraph boundaries. Headwords and source files stay unchanged.
+
+## Plain text with page markers
+
+The automatic `paged-text` fallback looks for short labels separated
+from definitions by two or more literal spaces. It checks the sequence
+of initials and requires multiple page headers to match labels on the
+corresponding pages. It runs only after the other automatic detectors
+decline the book. No sidecar is necessary.
+
+The detector assumes Latin initials and a mostly alphabetical body.
+Acronyms, longer phrases and out-of-order entries can be missed. The
+first accepted label starts the body. The page marker following the final
+accepted label starts back matter. Candidate boundaries outside the
+alphabetical run but inside the body stay in the preceding definition and
+are copied to `review.md` for local inspection. Review counts for this
+adapter indicate uncertain boundaries, not blank definitions.

@@ -89,11 +89,15 @@ def detect(pages):
             return 'inline', selected
     if linked >= 3:
         return 'linked-index', []
-    raise UnsupportedLayout('No supported structure')
+    from paged_text import detect_paged
+    return 'paged-text', detect_paged(pages)
 
 
 def extract(pages, mode, candidates):
     """Return (chapter, node, headword, definition) plus surrounding Markdown."""
+    if mode == 'paged-text':
+        from paged_text import extract_paged
+        return extract_paged(candidates)
     docs = dict(front=[], back=[], between=[])
     by_page = defaultdict(list)
     for c, h, other in candidates:

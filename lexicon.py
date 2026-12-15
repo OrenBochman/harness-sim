@@ -159,7 +159,7 @@ def automatic(path, source):
         rows, docs = indexed_rows(pages, source, path.name, member)
     else:
         records, docs = extract(pages, mode, candidates)
-        docs['review'] = []
+        docs.setdefault('review', [])
         rows = []
         for c, node, word, definition in records:
             if not word or not definition:
@@ -391,7 +391,7 @@ def main():
                     total.add(stats)
                     seen.add(report['source'])
                 details = str(stats) if stats else 'no existing Parquet'
-                review = f" | {report['review']} incomplete" if report['review'] else ''
+                review = f" | {report['review']} review candidates" if report['review'] else ''
                 print(f"Book {count} [{action}] {report['parser']} | {details}{review}", flush=True)
         except Exception as exc:
             failures += 1

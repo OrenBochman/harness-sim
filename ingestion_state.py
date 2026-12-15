@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 # individual versions for adapter fixes that only invalidate one layout.
 COMMON = 1
 VERSIONS = {name: 1 for name in ('selectors', 'linked-index', 'headings',
-                                'inline', 'paired-blocks', 'sibling-divs')}
+                                'inline', 'paired-blocks', 'sibling-divs', 'paged-text')}
 MANIFEST = 'ingest.json'
 ARTIFACTS = {'entries.parquet', 'front.md', 'between.md', 'back.md', 'review.md'}
 WORD = re.compile(r"[^\W_]+(?:[’'‐‑-][^\W_]+)*")

@@ -253,3 +253,30 @@ class TestLexicon(unittest.TestCase):
              patch('sys.stdout', new_callable=io.StringIO) as out:
             self.assertEqual(lex.main(), 0)
             self.assertIn('1 distinct headwords | 2 definition words', out.getvalue())
+
+    def test_paged_plain_text(self):
+        pages = ['<p>Introduction</p>']
+        for letter in 'ABCDEF':
+            html = f'<div class="page"></div><p>{letter}lpha0</p><p>42</p>'
+            html += ''.join(f'<p> {letter}lpha{i}  A  meaning.</p>' for i in range(5))
+            if letter == 'B':
+                html += '<p>Unexpected  continuation.</p>'
+            pages.append(html)
+        pages.append('<div class="page"></div><p>Appendix</p>')
+        path = self.book('plain', *pages)
+        rows, docs = lex.parse(path, {})
+        self.assertEqual(len(rows), 30)
+        self.assertEqual(rows[0]['adapter'], 'paged-text')
+        self.assertEqual(rows[0]['definition'], 'A meaning.')
+        self.assertEqual(rows[9]['definition'], 'A meaning.\n\nUnexpected continuation.')
+        self.assertEqual(len(docs['review']), 1)
+        self.assertEqual(docs['front'], ['Introduction', 'Alpha0', '42'])
+        self.assertEqual(docs['back'], ['Appendix'])
+        self.assertNotIn('42', ''.join(row['definition'] for row in rows))
+
+    def test_double_spaces_alone_are_insufficient(self):
+        pages = ['<div></div><p>Unrelated heading</p>' +
+                 ''.join(f'<p>{letter}lpha{i}  Sentence.</p>' for i in range(5))
+                 for letter in 'ABCDEF']
+        with self.assertRaises(lex.UnsupportedLayout):
+            lex.parse(self.book('prose', *pages), {})
