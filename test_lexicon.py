@@ -167,3 +167,89 @@ class TestLexicon(unittest.TestCase):
         self.assertEqual(len(rows), 20)
         self.assertEqual(len(docs['review']), 1)
         self.assertIn('Term 21', docs['review'][0])
+
+    def test_incremental_adoption_and_edits(self):
+        path = self.book('old', '<dl><dt>Cat</dt><dd>A small animal</dd></dl>')
+        report = {}
+        lex.ingest(path, self.wiki, report=report, dry_run=True)
+        self.assertEqual(report['action'], 'create')
+        self.assertFalse(self.wiki.exists())
+        lex.ingest(path, self.wiki)
+        dest, = self.wiki.iterdir()
+        output = dest / 'entries.parquet'
+        before = output.stat().st_mtime_ns
+        stamp = dest / 'ingest.json'
+        stamp.unlink()
+        lex.ingest(path, self.wiki, report=report, dry_run=True)
+        self.assertEqual(report['action'], 'adopt')
+        self.assertFalse(stamp.exists())
+        lex.ingest(path, self.wiki, report=report)
+        self.assertTrue(stamp.exists())
+        self.assertEqual(output.stat().st_mtime_ns, before)
+        with patch.object(lex, 'parse', side_effect=AssertionError):
+            lex.ingest(path, self.wiki, report=report)
+        self.assertEqual(report['action'], 'skip')
+        self.assertEqual(report['stats'].size, output.stat().st_size)
+        self.assertEqual(report['stats'].words, 3)
+        self.assertEqual(output.stat().st_mtime_ns, before)
+        note = dest / 'front.md'
+        note.write_text('Edited locally')
+        lex.ingest(path, self.wiki, report=report)
+        self.assertEqual(report['action'], 'protected')
+        self.assertEqual(note.read_text(), 'Edited locally')
+        lex.ingest(path, self.wiki, force=True, dry_run=True, report=report)
+        self.assertEqual(report['action'], 'rebuild')
+        self.assertEqual(note.read_text(), 'Edited locally')
+        lex.ingest(path, self.wiki, force=True)
+        self.assertNotEqual(note.read_text(), 'Edited locally')
+
+    def test_invalidates_only_relevant_version_and_profile(self):
+        import ingestion_state
+        path = self.book('version', '<dl><dt>Alpha</dt><dd>First</dd></dl>')
+        report = {}
+        lex.ingest(path, self.wiki)
+        with patch.dict(ingestion_state.VERSIONS, {'inline': 99}):
+            lex.ingest(path, self.wiki, report=report)
+            self.assertEqual(report['action'], 'skip')
+        with patch.dict(ingestion_state.VERSIONS, {'selectors': 99}):
+            lex.ingest(path, self.wiki, report=report, dry_run=True)
+            self.assertEqual(report['action'], 'rebuild')
+        path.with_suffix('.json').write_text('{"entry":"dt"}')
+        lex.ingest(path, self.wiki, report=report)
+        self.assertEqual(report['action'], 'rebuild')
+        dest, = self.wiki.iterdir()
+        (dest / 'back.md').unlink()
+        lex.ingest(path, self.wiki, report=report)
+        self.assertTrue((dest / 'back.md').exists())
+
+    def test_cli_selection_and_global_totals(self):
+        import io
+        inbox = self.root / 'ingest'
+        inbox.mkdir()
+        for name, term, desc in [('a', 'CAT', "It's long-haired."), ('b', 'cat', 'חתול אחד')]:
+            self.book(name, f'<dl><dt>{term}</dt><dd>{desc}</dd></dl>').rename(inbox / (name + '.epub'))
+        def run(*args):
+            with patch.object(lex, 'DATA', self.root), patch('sys.stdout', new_callable=io.StringIO) as out, \
+                 patch('sys.argv', ['lexicon', 'ingest', *args]):
+                self.assertEqual(lex.main(), 0)
+                return out.getvalue()
+        self.assertIn('2 entries | 1 distinct headwords | 4 definition words', run())
+        self.assertIn('skip=2', run())
+        self.assertIn('rebuild=2', run('--force', '--dry-run'))
+        with patch.object(lex, 'parse', wraps=lex.parse) as parser:
+            self.assertIn('Book 2 [rebuild]', run('--book', '2'))
+            self.assertEqual(parser.call_count, 1)
+            self.assertEqual(parser.call_args.args[0].stem, 'b')
+
+    def test_stats_never_opens_epub_or_counts_originals(self):
+        import io
+        dest = self.wiki / ('a' * 64)
+        dest.mkdir(parents=True)
+        table = lex.pa.Table.from_pylist([dict(lookup_key='one', definition='Two words',
+                                              definition_original='These three excluded')])
+        lex.pq.write_table(table, dest / 'entries.parquet')
+        with patch.object(lex, 'DATA', self.root), patch('sys.argv', ['lexicon', 'stats']), \
+             patch.object(lex, 'parse', side_effect=AssertionError), \
+             patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(lex.main(), 0)
+            self.assertIn('1 distinct headwords | 2 definition words', out.getvalue())

@@ -31,6 +31,42 @@ with the canonical folder. A failed book returns a nonzero batch status
 after the remaining books have been tried. Check counts and inspect a
 few entries locally before trusting coverage. Lookup displays book text.
 
+## Incremental runs and statistics
+
+```sh
+.venv/bin/python lexicon.py stats
+.venv/bin/python lexicon.py ingest --dry-run
+.venv/bin/python lexicon.py ingest
+.venv/bin/python lexicon.py ingest --book 2 --dry-run
+.venv/bin/python lexicon.py ingest --book 2
+.venv/bin/python lexicon.py ingest --force
+```
+
+`stats` reads every current Parquet under the wiki, including retained editions
+whose EPUBs are no longer in the inbox. It identifies sources by directory
+hash prefix. Ingest totals cover the selected inbox only, counting identical
+source hashes once. Book numbers are 1-based and change with filename order.
+Use a dry run before selecting a book. The dry run reports existing files
+without writing or estimating future sizes.
+
+* Entries count rows, including separate senses. Headwords count unique
+  normalized lookup keys across the selection, including only one occurrence
+  of a term shared by several dictionaries.
+* Words are Unicode letter or number sequences in the current definition,
+  with internal apostrophes and hyphens retained. Each row counts separately.
+  Headword fields, Markdown and preserved originals are excluded.
+* Size counts compressed Parquet bytes only. One MiB is 1,048,576 bytes.
+
+The first normal run verifies existing unversioned exports against a fresh
+parse. On a match, `adopt` writes only a local `ingest.json` manifest.
+Later runs compare file checksums, the sidecar configuration and the shared
+and per-parser versions in `ingestion_state.py`. Increase the relevant version
+when changing extraction behavior. A missing artifact or version change
+triggers a rebuild. Modified exports are protected and cause a nonzero exit.
+Back up edits before using `--book N` or `--force`. Both explicitly allow
+replacement, for one book or the entire inbox respectively. Modified EPUB
+bytes still produce a new directory. Older editions are retained.
+
 ## Adapt one book
 
 The importer recognizes entry containers with common class names,
@@ -66,8 +102,7 @@ to 32 MiB each and 512 MiB combined. One book's rows are buffered at a time.
 
 ## Federation
 
-Each distinct EPUB gets `data/wiki/<sha256>/`. Re-importing identical bytes
-refreshes that source. Changed editions create independent sources. Removing
+Each distinct EPUB gets `data/wiki/<sha256>/`. Matching exports are skipped by default. Changed editions create independent sources. Removing
 an input leaves its derived files in place. Delete obsolete sources manually
 in a human terminal. The source contains the following files.
 

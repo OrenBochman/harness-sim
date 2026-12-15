@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZipFile
 
+from ingestion_state import MANIFEST, ARTIFACTS, Stats, digest, measure, plan, signature
 from auto_lexicon import detect, extract, UnsupportedLayout
 
 import pyarrow as pa
@@ -235,33 +236,65 @@ def layout(path, wiki):
     return len(report)
 
 
-def ingest(path, wiki, *, adapter=None, report=None):
+def ingest(path, wiki, *, adapter=None, report=None, force=False, dry_run=False):
     sidecar = path.with_suffix('.json')
     if path.is_symlink() or sidecar.is_symlink() or wiki.is_symlink():
         raise ValueError('Symlinks are unsupported')
     profile = json.loads(sidecar.read_text(encoding='utf8')) if sidecar.exists() else {}
     if adapter:
         profile = {'adapter': adapter}
-    rows, documents = parse(path, profile)
-    wiki.mkdir(parents=True, exist_ok=True)
-    dest = wiki / rows[0]['source_id']
+    dest = wiki / digest(path)
     if dest.is_symlink():
         raise ValueError('Invalid destination')
-    with tempfile.TemporaryDirectory(dir=wiki) as tmp:
-        stage = Path(tmp)
-        pq.write_table(pa.Table.from_pylist(rows), stage / 'entries.parquet',
-                       compression='zstd', row_group_size=4096)
-        for part, blocks in documents.items():
-            (stage / f'{part}.md').write_text('\n\n'.join(blocks) + '\n', encoding='utf8')
-        if not dest.exists():
-            stage.rename(dest)
-        else:
-            for artifact in stage.iterdir():
-                artifact.replace(dest / artifact.name)
+    action, state = plan(dest, profile, force)
+    output = dest / 'entries.parquet'
+    if action == 'verify' or (not dry_run and action in ('create', 'rebuild')):
+        rows, documents = parse(path, profile)
+        if rows[0]['source_id'] != dest.name:
+            raise ValueError('Input changed during import')
+        table = pa.Table.from_pylist(rows)
+        markdown = {f'{part}.md': ('\n\n'.join(blocks) + '\n').encode('utf8')
+                    for part, blocks in documents.items()}
+        parser = rows[0].get('adapter', adapter or 'selectors')
+        state = dict(parser=parser, signature=signature(parser, profile),
+                     review=len(documents.get('review', [])))
+        if action == 'verify':
+            # Adopt old exports only after a content comparison. Never replace
+            # a pre-existing, untracked export on the initial incremental run.
+            matches = (all(not (dest / f).is_symlink() for f in ARTIFACTS)
+                       and output.is_file() and pq.ParquetFile(output).read().equals(table)
+                       and all((dest / f).is_file() and (dest / f).read_bytes() == data
+                               for f, data in markdown.items())
+                       and (not (dest / 'review.md').exists() or 'review.md' in markdown))
+            action = 'adopt' if matches else 'protected'
+        if not dry_run and action != 'protected':
+            wiki.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=wiki) as tmp:
+                stage = Path(tmp)
+                if action != 'adopt':
+                    pq.write_table(table, stage / output.name, compression='zstd',
+                                   row_group_size=4096)
+                    for name, data in markdown.items():
+                        (stage / name).write_bytes(data)
+                root = dest if action == 'adopt' else stage
+                state['files'] = {f: digest(root / f) for f in [output.name, *markdown]}
+                stamp = stage / MANIFEST
+                stamp.write_text(json.dumps(state, indent=2) + '\n', encoding='utf8')
+                if not dest.exists():
+                    stage.rename(dest)
+                else:
+                    if action != 'adopt':
+                        for name in state['files']:
+                            (stage / name).replace(dest / name)
+                        if 'review.md' not in markdown:
+                            (dest / 'review.md').unlink(missing_ok=True)
+                    stamp.replace(dest / MANIFEST)
+    stats = measure(output) if output.is_file() else None
     if report is not None:
-        report.update(parser=rows[0].get('adapter', adapter or 'selectors'),
-                      review=len(documents.get('review', [])))
-    return len(rows)
+        report.update(action=action, source=dest.name, stats=stats,
+                      parser=state['parser'] if state else 'pending',
+                      review=state['review'] if state else None)
+    return stats.entries if stats else 0
 
 
 def lookup(wiki, word):
@@ -279,18 +312,47 @@ def lookup(wiki, word):
                        provenance={k: row[k] for k in ('source', 'page_id', 'member', 'anchor')})
 
 
+def show_stats(wiki):
+    total = Stats()
+    count = failed = 0
+    for file in sorted(wiki.glob('*/entries.parquet')):
+        if not re.fullmatch('[0-9a-f]{64}', file.parent.name):
+            continue
+        label = file.parent.name[:10]
+        try:
+            if file.parent.is_symlink():
+                raise ValueError('Symlinked source')
+            stats = measure(file)
+        except (OSError, ValueError, KeyError):
+            print(f'Source {label}: cannot read Parquet', file=sys.stderr)
+            failed += 1
+            continue
+        print(f'Source {label} | {stats}')
+        total.add(stats)
+        count += 1
+    print(f'Total for {count} distinct Parquet files | {total}')
+    return int(bool(failed))
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest='action', required=True)
     ingest_cmd = commands.add_parser('ingest')
-    ingest_cmd.add_argument('--first-linked', action='store_true',
+    ingest_cmd.add_argument('--force', action='store_true', help='Rebuild even modified outputs')
+    ingest_cmd.add_argument('--dry-run', action='store_true', help='Preview and measure current files')
+    selection = ingest_cmd.add_mutually_exclusive_group()
+    selection.add_argument('--book', type=int, help='Rebuild a single 1-based inbox number')
+    selection.add_argument('--first-linked', action='store_true',
                             help='Only the first EPUB, using its linked paragraph index')
     commands.add_parser('layout')
+    commands.add_parser('stats', help='Measure existing Parquet files without opening EPUBs')
     commands.add_parser('lookup').add_argument('word')
     args = cli.parse_args()
     wiki = DATA / 'wiki'
     if DATA.is_symlink() or wiki.is_symlink():
         cli.error('Refusing symlinked storage')
+    if args.action == 'stats':
+        return show_stats(wiki)
     if args.action == 'lookup':
         print(json.dumps(list(lookup(wiki, args.word)), ensure_ascii=False, indent=2))
         return 0
@@ -301,18 +363,36 @@ def main():
         if source.is_symlink():
             cli.error('Refusing a symlinked inbox')
         inbox.extend(sorted(source.glob('*.[eE][pP][uU][bB]')))
-    if args.action == 'ingest' and args.first_linked:
-        inbox = inbox[:1]
-    for count, path in enumerate(inbox, 1):
+    selected = list(enumerate(inbox, 1))
+    total, seen, actions = Stats(), set(), Counter()
+    if args.action == 'ingest':
+        if args.first_linked:
+            selected = selected[:1]
+        if args.book is not None:
+            if not 1 <= args.book <= len(inbox):
+                cli.error('--book must be an existing 1-based inbox number')
+            selected = [selected[args.book - 1]]
+        if args.dry_run:
+            print('Dry run. Counts and sizes describe current files only.')
+    for count, path in selected:
         try:
             if args.action == 'layout':
                 print(f'Book {count}: {layout(path, wiki)} chapters')
             else:
                 adapter = 'linked-index' if args.first_linked else None
                 report = {}
-                size = ingest(path, wiki, adapter=adapter, report=report)
-                print(f"Book {count}: {size} entries ({report['parser']}), "
-                      f"{report['review']} incomplete candidates", flush=True)
+                ingest(path, wiki, adapter=adapter, report=report,
+                       dry_run=args.dry_run, force=args.force or args.book is not None)
+                action, stats = report['action'], report['stats']
+                actions[action] += 1
+                if action == 'protected':
+                    failures += 1
+                if stats and report['source'] not in seen:
+                    total.add(stats)
+                    seen.add(report['source'])
+                details = str(stats) if stats else 'no existing Parquet'
+                review = f" | {report['review']} incomplete" if report['review'] else ''
+                print(f"Book {count} [{action}] {report['parser']} | {details}{review}", flush=True)
         except Exception as exc:
             failures += 1
             reason = {UnsupportedLayout: 'Unrecognized layout. Run layout and add a sidecar.',
@@ -323,6 +403,13 @@ def main():
             print(f"Book {count}: {reason.get(type(exc), type(exc).__name__)}", file=sys.stderr)
     if not count:
         print('No EPUBs found. Place files in data/ingest.')
+    elif args.action == 'ingest':
+        print(f"Total for {len(seen)} distinct Parquet files | {total}")
+        print('  '.join(f'{k}={v}' for k, v in sorted(actions.items())))
+        if actions['protected']:
+            print('Protected exports differ from expected output. Back up edits before forcing a rebuild.')
+        if failures:
+            print(f'{failures} books need attention. Failed reads are excluded from totals.')
     return int(bool(failures))
 
 
