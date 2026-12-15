@@ -40,3 +40,34 @@ perfect. Record ties and losses alongside wins. Before expanding scope,
 repeat with real providers and more unseen examples to check whether any
 gain survives. This is a one-edit experiment inspired by SIM, without
 weight training, reinforcement learning, multiple agents or an authoring UI.
+
+## Measuring a local model
+
+```sh
+export OLLAMA_MODEL=qwen3.5:4b
+python3 hello.py train ollama --warmup
+python3 hello.py check ollama
+```
+
+Run each model in its own working directory to preserve separate lessons.
+The optional warm-up sends one extra unscored prompt. It may include a
+cold load if the model was absent from memory. Ollama has a 600-second
+socket timeout and a five-minute keep-alive. Finish both commands before
+switching models. Check still skips held-out tasks when the greeting ties
+or gets worse.
+
+Each successful live request appends a row to local `metrics.jsonl`.
+The CLI shows wall time and input/output tokens. The log also records
+the UTC completion time, provider, task, variant and exact-match outcome.
+Warm-ups have a null outcome. Scripted demo runs produce no metrics.
+
+* Ollama reports the model, prompt and generated token counts, server
+  total, load, prompt evaluation and generation times in milliseconds
+  after conversion. Generation tokens per second use only eval time.
+  Wall time already includes loading. Avoid adding them together.
+* Codex uses completed-turn usage events. Cached input is a subset of
+  input. Wall time includes starting the CLI. Missing fields are absent
+  or null. Model tokenizers differ, so counts aren't directly equivalent.
+
+Compare both accuracy and cost. One warm sample per variant is a smoke
+test, and the second prompt can benefit from prefix caching.
