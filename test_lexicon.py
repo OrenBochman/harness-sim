@@ -95,3 +95,39 @@ class TestLexicon(unittest.TestCase):
             self.assertEqual(lex.main(), 1)
             self.assertNotIn('a.epub', str(error.write.call_args_list))
         self.assertEqual(len(list(lex.lookup(self.wiki, 'sky'))), 1)
+
+    def test_linked_index(self):
+        path = self.book('linked', '''
+            <p>Preface</p>
+            <p><a href="#alpha">Alpha</a></p>
+            <p><a href="#beta">Beta</a></p>
+            <p><a href="#beta">Beta variant</a></p>
+            <p><a href="p%201.xhtml#gamma">Gamma</a></p>
+            <p>Navigation</p>
+            <p><a href="p%201.xhtml#end">Appendix</a></p>
+            <p id="alpha"><b>A</b></p><p><b>Alpha</b></p><p>First.</p>
+            <p><b>Subsection</b></p><p>Also first.</p>
+            <p><a id="beta"></a></p><p><b>Beta</b></p><p>Second.</p>''',
+            '''<p>Across files.</p>
+            <p id="gamma"><b>Gamma</b></p><p><b>continued</b></p><p>Third.</p>
+            <p id="end"><b>Appendix</b></p><p>End notes.</p>''',
+            '<h1>Notes</h1><ul><li>Last</li></ul>')
+        self.assertEqual(lex.ingest(path, self.wiki, adapter='linked-index'), 4)
+        directory, = self.wiki.iterdir()
+        rows = lex.pq.read_table(directory / 'entries.parquet').to_pylist()
+        self.assertEqual(rows[0]['definition'], 'First.\n\nSubsection\n\nAlso first.')
+        self.assertEqual(rows[1]['definition'], 'Second.\n\nAcross files.')
+        self.assertEqual(rows[1]['definition'], rows[2]['definition'])
+        self.assertEqual(rows[3]['definition'], 'Third.')
+        self.assertEqual(rows[3]['heading_lines'], 2)
+        self.assertEqual([r['shared_target'] for r in rows], [False, True, True, False])
+        self.assertIn('Preface', (directory / 'front.md').read_text())
+        self.assertNotIn('First.', (directory / 'front.md').read_text())
+        self.assertIn('End notes.', (directory / 'back.md').read_text())
+        self.assertIn('Last', (directory / 'back.md').read_text())
+        self.assertEqual(len(list(lex.lookup(self.wiki, 'beta variant'))), 1)
+
+    def test_linked_profile_rejects_no_index(self):
+        path = self.book('no-links', '<p>Plain text</p>')
+        with self.assertRaises(ValueError):
+            lex.ingest(path, self.wiki, adapter='linked-index')

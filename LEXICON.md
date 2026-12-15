@@ -109,3 +109,34 @@ isolated account or machine with no access to the collection.
 
 Run tests with `.venv/bin/python -m unittest -q`. Tests create artificial
 books in temporary directories and never need the live inbox.
+
+## Linked paragraph indexes
+
+For an EPUB with a continuous list of paragraph links, alphabet dividers
+and bold headings spanning multiple files, run the following in a private
+human terminal. This command processes only the first EPUB in sorted filename
+order in the first populated inbox. Check that order before adding more books.
+
+```sh
+.venv/bin/python lexicon.py ingest --first-linked
+```
+
+For a stable choice across batch imports, put `{"adapter":"linked-index"}`
+in a sidecar with the same stem as the book, then run the normal ingest
+command. The explicit first-book flag overrides any sidecar for that run.
+
+The adapter uses the longest run of forward links with one linked label
+per paragraph, in nondecreasing reading order. It expects a separate
+navigation link to the back matter after the index and before the body.
+Use only on layouts matching these assumptions. The label becomes the
+headword. Each target starts a definition extending to the next distinct
+target, even across files. Empty anchors and single uppercase Latin
+dividers are skipped. Consecutive bold lines at the start form the heading.
+Later bold subsections stay in the definition. The full linked index also
+remains in the front matter.
+
+Distinct labels with the same destination each receive a row and share
+the definition. Review rows marked `shared_target` and those with
+`heading_lines > 1` locally. These are heuristics. Shared targets may
+represent aliases or inaccurate links. The adapter buffers the spine
+in memory, never extracts ZIP files and does not contact any service.

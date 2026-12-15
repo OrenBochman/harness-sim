@@ -38,7 +38,7 @@ def member(base, href):
     return name
 
 
-def chapters(book):
+def chapters(book, *, keep_links=False):
     """Follow container → OPF → spine. Never materialize a ZIP member on disk."""
     remaining = 512 * 1024**2
 
@@ -64,7 +64,7 @@ def chapters(book):
             soup = BeautifulSoup(read(name), 'html.parser', from_encoding='utf-8')
         for tag in soup.select('script, style, head, iframe, object'):
             tag.decompose()
-        for tag in soup.select('img, a'):
+        for tag in soup.select('img' if keep_links else 'img, a'):
             tag.attrs = {}
             tag.unwrap()
         yield name, soup.body or soup
@@ -144,6 +144,12 @@ def split_document(body, profile):
 
 
 def parse(path, profile):
+    if profile == {'adapter': 'linked-index'}:
+        from linked_index import indexed_rows
+        with path.open('rb') as fh:
+            source = hashlib.file_digest(fh, 'sha256').hexdigest()
+        with ZipFile(path) as book:
+            return indexed_rows(chapters(book, keep_links=True), source, path.name, member)
     if set(profile) - {'entry', 'headword', 'definition', 'chapters'}:
         raise ValueError('Unknown rule')
     pattern = re.compile(profile.get('chapters', '.*'))
@@ -190,11 +196,13 @@ def layout(path, wiki):
     return len(report)
 
 
-def ingest(path, wiki):
+def ingest(path, wiki, *, adapter=None):
     sidecar = path.with_suffix('.json')
     if path.is_symlink() or sidecar.is_symlink() or wiki.is_symlink():
         raise ValueError('Symlinks are unsupported')
     profile = json.loads(sidecar.read_text(encoding='utf8')) if sidecar.exists() else {}
+    if adapter:
+        profile = {'adapter': adapter}
     rows, documents = parse(path, profile)
     wiki.mkdir(parents=True, exist_ok=True)
     dest = wiki / rows[0]['source_id']
@@ -232,7 +240,9 @@ def lookup(wiki, word):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest='action', required=True)
-    commands.add_parser('ingest')
+    ingest_cmd = commands.add_parser('ingest')
+    ingest_cmd.add_argument('--first-linked', action='store_true',
+                            help='Only the first EPUB, using its linked paragraph index')
     commands.add_parser('layout')
     commands.add_parser('lookup').add_argument('word')
     args = cli.parse_args()
@@ -248,12 +258,16 @@ def main():
         if source.is_symlink():
             cli.error('Refusing a symlinked inbox')
         for path in sorted(source.glob('*.[eE][pP][uU][bB]')):
+            if args.action == 'ingest' and args.first_linked and count:
+                return int(bool(failures))
             count += 1
             try:
                 if args.action == 'layout':
                     print(f'Book {count}: {layout(path, wiki)} chapters')
                 else:
-                    print(f'Book {count}: {ingest(path, wiki)} entries')
+                    adapter = 'linked-index' if args.first_linked else None
+                    size = ingest(path, wiki, adapter=adapter)
+                    print(f'Book {count}: {size} entries')
             except Exception as exc:
                 failures += 1
                 print(f'Book {count}: {type(exc).__name__}. Check EPUB and profile.', file=sys.stderr)
