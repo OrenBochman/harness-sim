@@ -2,3 +2,8 @@ lesson.json
 __pycache__/
 metrics.jsonl
 local.models.txt
+data/
+/data/
+*.epub
+*.parquet
+.venv/
