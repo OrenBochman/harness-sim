@@ -1,0 +1,97 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import lexicon as lex
+
+
+class TestLexicon(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.wiki = self.root / 'wiki'
+
+    def book(self, name, *pages):
+        path = self.root / (name + '.epub')
+        with ZipFile(path, 'w') as z:
+            z.writestr('mimetype', 'application/epub+zip')
+            z.writestr('META-INF/container.xml',
+                       '<container><rootfiles><rootfile full-path="OPS/a.opf"/></rootfiles></container>')
+            manifest, spine = [], []
+            for i, body in enumerate(pages):
+                manifest.append(f'<item id="x{i}" href="p%20{i}.xhtml" media-type="application/xhtml+xml"/>')
+                spine.append(f'<itemref idref="x{i}"/>')
+                z.writestr(f'OPS/p {i}.xhtml', '<html><body>' + body + '</body></html>')
+            z.writestr('OPS/a.opf', '<package xmlns="http://www.idpf.org/2007/opf"><manifest>'
+                       + ''.join(reversed(manifest)) + '</manifest><spine>' + ''.join(spine)
+                       + '</spine></package>')
+        return path
+
+    def test_spine_and_same_page_matter(self):
+        path = self.book('sample', '<h1>Start</h1>', '''<section><p>Preface</p>
+           <dl><dt id="one">Crane</dt><dd>A bird</dd><dd>Long legs</dd></dl>
+           <h2>More</h2><dl><dt>Crane</dt><dd>A machine</dd></dl>
+           <p>Notes</p></section>''', '<h2>End</h2>')
+        with patch.object(ZipFile, 'extractall', side_effect=AssertionError), \
+             patch.object(ZipFile, 'extract', side_effect=AssertionError):
+            self.assertEqual(lex.ingest(path, self.wiki), 2)
+            lex.ingest(path, self.wiki)
+        base, = self.wiki.iterdir()
+        self.assertEqual((base / 'front.md').read_text().strip(), '# Start\n\nPreface')
+        self.assertEqual((base / 'back.md').read_text().strip(), 'Notes\n\n## End')
+        self.assertEqual((base / 'between.md').read_text().strip(), '## More')
+        a, b = lex.lookup(self.wiki, ' CRANE ')
+        self.assertEqual(a['story'][0]['text'], 'A bird\n\nLong legs')
+        self.assertEqual(a['provenance']['anchor'], 'one')
+        self.assertNotEqual(a['provenance']['page_id'], b['provenance']['page_id'])
+        self.assertEqual(b['story'][0]['text'], 'A machine')
+
+    def test_federation_and_profiles(self):
+        a = self.book('first', '<div class="entry"><b>שלום</b><p class="def">Peace</p></div>')
+        b = self.book('second', '<p><strong>Intro</strong> text</p>',
+                      '<p><strong>שלום</strong> — Hello</p>')
+        b.with_suffix('.json').write_text(json.dumps(dict(
+            chapters='1.xhtml$', entry='p', headword='strong')))
+        for path in (a, b):
+            lex.ingest(path, self.wiki)
+        self.assertEqual({p['story'][0]['text'] for p in lex.lookup(self.wiki, 'שלום')},
+                         {'Peace', 'Hello'})
+
+    def test_inline(self):
+        p = self.book('inline', '<p><span class="hw">Élan</span>: momentum</p>')
+        lex.ingest(p, self.wiki)
+        page, = lex.lookup(self.wiki, 'E\u0301LAN')
+        self.assertEqual(page['story'][0]['text'], 'momentum')
+
+    def test_unknown_and_empty(self):
+        for chapter in ('<p>Prose</p>', '<dl><dt>Missing</dt></dl>'):
+            with self.assertRaises(ValueError):
+                lex.ingest(self.book('unknown', chapter), self.wiki)
+        self.assertFalse(self.wiki.exists())
+
+    def test_remote_and_escape(self):
+        for href in ['../../etc', 'http://localhost/file', '%2froot']:
+            with self.assertRaises(ValueError):
+                lex.member('OPS', href)
+
+    def test_layout_excludes_text(self):
+        path = self.book('private', '<p class="sense">Hidden definition</p>')
+        self.assertEqual(lex.layout(path, self.wiki), 1)
+        report = (self.wiki / 'private.layout.json').read_text()
+        self.assertNotIn('Hidden', report)
+        self.assertEqual(json.loads(report)[0]['tags']['p.sense'], 1)
+
+    def test_batch_continues_past_bad_books(self):
+        folder = self.root / 'ingest'
+        folder.mkdir()
+        (folder / 'a.epub').write_bytes(b'broken')
+        self.book('b', '<dl><dt>sky</dt><dd>blue</dd></dl>').rename(folder / 'b.EPUB')
+        with patch.object(lex, 'DATA', self.root), patch('sys.argv', ['lexicon', 'ingest']), \
+             patch('sys.stderr') as error:
+            self.assertEqual(lex.main(), 1)
+            self.assertNotIn('a.epub', str(error.write.call_args_list))
+        self.assertEqual(len(list(lex.lookup(self.wiki, 'sky'))), 1)

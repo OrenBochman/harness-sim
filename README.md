@@ -1,4 +1,8 @@
-# Harness SIM · Hello, world!
+# Harness SIM
+
+[Local EPUB lexicons, privacy controls and Parquet lookup](LEXICON.md)
+
+## Hello, world!
 
 Can a single prompt edit that helped on one task travel to another task or model?
 This CLI uses Python 3.10+ with no packages, server or account required for the demo.
