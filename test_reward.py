@@ -76,3 +76,14 @@ class RewardTests(unittest.TestCase):
         result['edited']['reward'] = float('nan')
         with self.assertRaises(ValueError):
             decision(result)
+
+
+class TestWarmup(unittest.TestCase):
+    def test_only_warmup_is_capped(self):
+        with patch.dict('os.environ', OLLAMA_MODEL='local'), patch('hello.urlopen') as api:
+            for warmup in (True, False):
+                api.return_value.__enter__.return_value.read.return_value = (
+                    b'{"model":"local","response":"OK"}')
+                hello.generate('ollama', 'example', 'example', False, warmup=warmup)
+                options = json.loads(api.call_args.args[0].data)['options']
+                self.assertEqual(options.get('num_predict'), 32 if warmup else None)

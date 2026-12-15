@@ -50,7 +50,7 @@ python3 hello.py check ollama --trials 3
 ```
 
 Run each model in its own working directory to preserve separate lessons.
-The optional warm-up sends one extra unscored prompt. It may include a
+The optional warm-up sends one extra unscored prompt capped at 32 generated tokens. It may include a
 cold load if the model was absent from memory. Ollama has a 600-second
 socket timeout and a five-minute keep-alive. Finish both commands before
 switching models. Check still skips held-out tasks when training rejects

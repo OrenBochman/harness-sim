@@ -46,7 +46,7 @@ def codex_metrics(stdout):
 def ask(provider, task, edited, *, warmup=False, record=None, trial=1):
     prompt = task + ('\n' + EDIT if edited else '')
     started = perf_counter()
-    answer, stats = generate(provider, task, prompt, edited)
+    answer, stats = generate(provider, task, prompt, edited, warmup=warmup)
     if provider != 'demo':
         stats.update(wall_ms=(perf_counter() - started) * 1000,
                      timestamp=datetime.now(timezone.utc).isoformat(),
@@ -69,7 +69,7 @@ def ask(provider, task, edited, *, warmup=False, record=None, trial=1):
     return answer
 
 
-def generate(provider, task, prompt, edited):
+def generate(provider, task, prompt, edited, *, warmup=False):
     if provider == 'demo':
         # Deliberately scripted. This exercises the protocol, not model quality.
         answer = dict(TRAIN + TEST)[task]
@@ -80,6 +80,8 @@ def generate(provider, task, prompt, edited):
             raise ValueError('Set OLLAMA_MODEL to an installed model name.')
         body = dict(model=model, prompt=prompt, stream=False, keep_alive='5m',
                     options={'temperature': 0})
+        if warmup:
+            body['options']['num_predict'] = 32
         req = Request('http://127.0.0.1:11434/api/generate', json.dumps(body).encode(),
                       {'Content-Type': 'application/json'})
         with urlopen(req, timeout=600) as response:
