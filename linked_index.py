@@ -7,6 +7,8 @@ from urllib.parse import unquote, urlsplit
 
 from markdownify import markdownify
 
+from lexicon_cleanup import clean_definition, damaged
+
 
 def plain(node):
     return ' '.join(node.get_text().split())
@@ -67,6 +69,7 @@ def indexed_rows(chapters, source, filename, resolve):
     if not stops:
         raise ValueError('Missing end-of-lexicon navigation target')
     stop = min(stops)
+    repair_text = damaged(node.get_text() for _, node in paragraphs[start:stop])
     grouped = defaultdict(list)
     for _, pos, label, anchor in index:
         grouped[pos].append((label, anchor))
@@ -92,6 +95,9 @@ def indexed_rows(chapters, source, filename, resolve):
         definition = '\n\n'.join(v for v in values[body_start:end] if v)
         if not definition:
             raise ValueError('Empty definition')
+        original = definition
+        if repair_text:
+            definition = clean_definition(node for _, node in paragraphs[body_start:end])
         for word, (name, anchor) in grouped[pos]:
             number = len(rows) + 1
             rows.append(dict(source_id=source, source=filename, ordinal=number,
@@ -99,6 +105,8 @@ def indexed_rows(chapters, source, filename, resolve):
                              headword=word, lookup_key=' '.join(unicodedata.normalize('NFKC', word).casefold().split()),
                              definition=definition, shared_target=len(grouped[pos]) > 1,
                              heading_lines=body_start-first))
+            if repair_text:
+                rows[-1]['definition_original'] = original
     # Keep complete outer documents and slice the boundary chapters at paragraphs.
     docs = {'front': [], 'back': [], 'between': []}
     order = {name: i for i, name in enumerate(extra)}

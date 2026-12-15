@@ -165,3 +165,15 @@ few complete matches fails before existing files are replaced. A count of
 zero incomplete candidates does not guarantee that every term was detected.
 Review a sample locally, particularly multi-paragraph definitions and terms
 that include qualifiers. Nothing from the inbox should be pasted into chat.
+
+## Linked-index text repair
+
+A linked-index book with repeated evidence of lost double Ls gets a second
+definition column. `definition_original` preserves the previous extraction,
+including its paragraph breaks. Lookup uses the cleaned `definition`.
+The parser examines spaces before collapsing whitespace, checks candidate
+spellings against a small built-in list and available local US/UK word lists
+in /usr/share/dict, and joins likely lowercase continuations of long lines.
+The available word lists can affect which corrections are applied.
+This is a heuristic. Check the original column for ambiguous spellings
+and paragraph boundaries. Headwords and source files stay unchanged.
