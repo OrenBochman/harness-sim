@@ -140,3 +140,28 @@ the definition. Review rows marked `shared_target` and those with
 `heading_lines > 1` locally. These are heuristics. Shared targets may
 represent aliases or inaccurate links. The adapter buffers the spine
 in memory, never extracts ZIP files and does not contact any service.
+
+## Automatic batch detection
+
+Use `.venv/bin/python lexicon.py ingest` for a mixed inbox. This takes a
+snapshot of the input paths at startup. Keep filenames stable until the
+run finishes. Each book is classified independently, so renaming a book
+or adding another file cannot select a different parser for that layout.
+The older `--first-linked` flag forces the linked parser on the first file
+only. A nonempty JSON sidecar takes precedence in normal batch mode.
+
+Besides semantic entries and linked indexes, detection looks for repeated
+alphabetical structures across a book. These include headings followed by
+paragraphs, styled inline terms, colon-ended labels paired with definition
+blocks, and separate title and body divisions in individual chapters.
+Detection buffers the spine in memory. It uses repetition and approximate
+alphabetic order as evidence. Sparse sections, unsorted books, tables and
+nested entries can require a custom profile.
+
+Automatic runs print the detected layout and incomplete candidate count.
+Review incomplete candidates in the corresponding local source's
+`review.md`. These candidates are excluded from Parquet. A book with too
+few complete matches fails before existing files are replaced. A count of
+zero incomplete candidates does not guarantee that every term was detected.
+Review a sample locally, particularly multi-paragraph definitions and terms
+that include qualifiers. Nothing from the inbox should be pasted into chat.

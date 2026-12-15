@@ -113,6 +113,9 @@ class TestLexicon(unittest.TestCase):
             <p id="end"><b>Appendix</b></p><p>End notes.</p>''',
             '<h1>Notes</h1><ul><li>Last</li></ul>')
         self.assertEqual(lex.ingest(path, self.wiki, adapter='linked-index'), 4)
+        report = {}
+        self.assertEqual(lex.ingest(path, self.wiki, report=report), 4)
+        self.assertEqual(report['parser'], 'linked-index')
         directory, = self.wiki.iterdir()
         rows = lex.pq.read_table(directory / 'entries.parquet').to_pylist()
         self.assertEqual(rows[0]['definition'], 'First.\n\nSubsection\n\nAlso first.')
@@ -131,3 +134,36 @@ class TestLexicon(unittest.TestCase):
         path = self.book('no-links', '<p>Plain text</p>')
         with self.assertRaises(ValueError):
             lex.ingest(path, self.wiki, adapter='linked-index')
+
+    def test_automatic_layouts(self):
+        formats = {
+            'headings': '<h2>Term {}</h2><p>A meaning</p>',
+            'paired-blocks': '<p>Term {}:</p><div class="body"><p>A meaning</p></div>',
+            'inline': '<p><span class="term">Term {}</span> A meaning</p>',
+        }
+        for mode, template in formats.items():
+            with self.subTest(mode=mode):
+                page = ''.join(template.format(f'{i:02}') for i in range(20))
+                path = self.book(mode, '<p>Opening</p>', page, '<p>Closing</p>')
+                rows, docs = lex.parse(path, {})
+                self.assertEqual(len(rows), 20)
+                self.assertEqual(rows[0]['adapter'], mode)
+                self.assertEqual(rows[0]['headword'], 'Term 00')
+                self.assertEqual(rows[-1]['definition'], 'A meaning')
+                self.assertEqual(docs['front'], ['Opening'])
+                self.assertEqual(docs['back'], ['Closing'])
+
+    def test_document_per_word(self):
+        pages = [f'<div class="title">Term {i:02}</div><div class="body">Body</div>'
+                 for i in range(12)]
+        rows, _ = lex.parse(self.book('many', *pages), {})
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(rows[0]['adapter'], 'sibling-divs')
+
+    def test_incomplete_entries_go_to_review(self):
+        page = ''.join(f'<p><strong>Term {i:02}</strong> Meaning</p>' for i in range(20))
+        path = self.book('gaps', page + '<p><strong>Term 21</strong></p>')
+        rows, docs = lex.parse(path, {})
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(len(docs['review']), 1)
+        self.assertIn('Term 21', docs['review'][0])

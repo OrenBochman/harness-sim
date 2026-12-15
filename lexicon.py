@@ -12,7 +12,9 @@ import unicodedata
 import warnings
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
+
+from auto_lexicon import detect, extract, UnsupportedLayout
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -143,7 +145,44 @@ def split_document(body, profile):
     yield ''.join(buffer)
 
 
+def automatic(path, source):
+    from linked_index import indexed_rows
+    with ZipFile(path) as book:
+        pages = list(chapters(book, keep_links=True))
+    # Preserve the existing explicit semantic markup parser on ordinary books.
+    if any(body.select_one(DEFAULT['entry'] + ', dl > dt, p > .hw, p > .headword')
+           for _, body in pages):
+        return None
+    mode, candidates = detect(pages)
+    if mode == 'linked-index':
+        rows, docs = indexed_rows(pages, source, path.name, member)
+    else:
+        records, docs = extract(pages, mode, candidates)
+        docs['review'] = []
+        rows = []
+        for c, node, word, definition in records:
+            if not word or not definition:
+                docs['review'].append(f'Chapter {c+1} · missing field\n\n{word}\n\n{definition}')
+                continue
+            number = len(rows) + 1
+            rows.append(dict(source_id=source, source=path.name, ordinal=number,
+                             page_id=f'{source}/{number}', member=pages[c][0],
+                             anchor=node.get('id', ''), headword=word,
+                             lookup_key=key(word), definition=definition))
+        if not rows or len(rows) < .9 * len(records):
+            raise UnsupportedLayout('Too few complete entries')
+    for row in rows:
+        row['adapter'] = mode
+    return rows, docs
+
+
 def parse(path, profile):
+    if not profile:
+        with path.open('rb') as fh:
+            digest = hashlib.file_digest(fh, 'sha256').hexdigest()
+        result = automatic(path, digest)
+        if result is not None:
+            return result
     if profile == {'adapter': 'linked-index'}:
         from linked_index import indexed_rows
         with path.open('rb') as fh:
@@ -196,7 +235,7 @@ def layout(path, wiki):
     return len(report)
 
 
-def ingest(path, wiki, *, adapter=None):
+def ingest(path, wiki, *, adapter=None, report=None):
     sidecar = path.with_suffix('.json')
     if path.is_symlink() or sidecar.is_symlink() or wiki.is_symlink():
         raise ValueError('Symlinks are unsupported')
@@ -219,6 +258,9 @@ def ingest(path, wiki, *, adapter=None):
         else:
             for artifact in stage.iterdir():
                 artifact.replace(dest / artifact.name)
+    if report is not None:
+        report.update(parser=rows[0].get('adapter', adapter or 'selectors'),
+                      review=len(documents.get('review', [])))
     return len(rows)
 
 
@@ -253,24 +295,32 @@ def main():
         print(json.dumps(list(lookup(wiki, args.word)), ensure_ascii=False, indent=2))
         return 0
     count = failures = 0
+    inbox = []
     for folder in ('ingest', 'injest', 'injesr'):
         source = DATA / folder
         if source.is_symlink():
             cli.error('Refusing a symlinked inbox')
-        for path in sorted(source.glob('*.[eE][pP][uU][bB]')):
-            if args.action == 'ingest' and args.first_linked and count:
-                return int(bool(failures))
-            count += 1
-            try:
-                if args.action == 'layout':
-                    print(f'Book {count}: {layout(path, wiki)} chapters')
-                else:
-                    adapter = 'linked-index' if args.first_linked else None
-                    size = ingest(path, wiki, adapter=adapter)
-                    print(f'Book {count}: {size} entries')
-            except Exception as exc:
-                failures += 1
-                print(f'Book {count}: {type(exc).__name__}. Check EPUB and profile.', file=sys.stderr)
+        inbox.extend(sorted(source.glob('*.[eE][pP][uU][bB]')))
+    if args.action == 'ingest' and args.first_linked:
+        inbox = inbox[:1]
+    for count, path in enumerate(inbox, 1):
+        try:
+            if args.action == 'layout':
+                print(f'Book {count}: {layout(path, wiki)} chapters')
+            else:
+                adapter = 'linked-index' if args.first_linked else None
+                report = {}
+                size = ingest(path, wiki, adapter=adapter, report=report)
+                print(f"Book {count}: {size} entries ({report['parser']}), "
+                      f"{report['review']} incomplete candidates", flush=True)
+        except Exception as exc:
+            failures += 1
+            reason = {UnsupportedLayout: 'Unrecognized layout. Run layout and add a sidecar.',
+                      FileNotFoundError: 'File moved during processing. Rerun ingest.',
+                      BadZipFile: 'Invalid EPUB archive.',
+                      json.JSONDecodeError: 'Invalid JSON in profile.',
+                      ValueError: 'Incomplete entries or invalid profile. Check selectors and links.'}
+            print(f"Book {count}: {reason.get(type(exc), type(exc).__name__)}", file=sys.stderr)
     if not count:
         print('No EPUBs found. Place files in data/ingest.')
     return int(bool(failures))
