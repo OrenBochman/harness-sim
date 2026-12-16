@@ -41,3 +41,29 @@ class TestTrial(unittest.TestCase):
             self.assertIn('def extract(pages)', prompt)
             results = list(map(json.loads, (out/'scores.jsonl').read_text().splitlines()))
             self.assertEqual([r['passed'] for r in results], [False, True])
+
+    def test_bandit(self):
+        target = [(0, 'Secret', 'Private')]
+        right = [list(target[0])]
+        partial = [[0, 'Secret', 'short']]
+        self.assertAlmostEqual(trial.reward(trial.score(partial, target, 1)), 0.4)
+        self.assertLess(trial.reward(trial.score(right*2, target, 1)), 1)
+        self.assertEqual(trial.reward(trial.score('timeout', target, 1)), 0)
+        body = BeautifulSoup('<body>Private</body>', 'html.parser').body
+        with tempfile.TemporaryDirectory() as root, patch.object(trial, 'request') as ask, \
+             patch.object(trial, 'execute') as execute:
+            ask.side_effect = [(f'# idea {i}\ndef extract(pages): return []', {}) for i in range(5)]
+            execute.side_effect = [[], partial, [], [], right]
+            out = Path(root) / 'results'
+            trial.run([body], target, out, bandit=True)
+            results = list(map(json.loads, (out/'scores.jsonl').read_text().splitlines()))
+            self.assertEqual([r['arm'] for r in results], [1,2,3,4,2])
+            self.assertEqual(results[-1]['parent'], 2)
+            self.assertTrue(results[-1]['duplicate'])
+            self.assertEqual(results[-1]['reward'], 1)
+            self.assertEqual(len({r['seed'] for r in results}), 5)
+            self.assertIn('# idea 0', ask.call_args_list[1].args[0])
+            self.assertIn('"returned": 1', ask.call_args.args[0])
+            for call in ask.call_args_list:
+                self.assertNotIn('Secret', call.args[0])
+                self.assertNotIn('Private', call.args[0])

@@ -299,3 +299,27 @@ source and scores to the requested directory. It never installs a parser,
 updates Parquet, trains model weights or sends a source excerpt to Ollama.
 A completed trial can have zero successful submissions. Inspect the
 `passed` field in scores.jsonl.
+
+### Bandit exploration
+
+```sh
+.venv/bin/python parser_trial.py --bandit --book 14 --output data/trials/bandit-01
+```
+
+This mode gives Qwen up to 16 attempts, stopping on exact agreement.
+The first four start independent code histories. Qwen sees its earlier
+strategy comments and is asked to invent a different approach each time.
+The four histories are bandit arms. They may converge or repeat ideas.
+UCB1 selects the next arm by mean reward plus
+`sqrt(2 * log(total attempts) / arm attempts)`. Each retry gets that arm's
+best code (latest wins ties), strategy comments and aggregate scores.
+This is a heuristic because the strategies can change as they learn.
+
+Each match count is scaled by `2 / (returned + expected)` to penalize
+extra and missing rows. The weights are 15% for distinct correct headwords,
+25% for correct page and headword pairs and 55% for exact triples.
+A perfect ordered result earns 1. Errors earn zero. Latency and tokens are
+recorded separately. Seeds start at 42 and increase each attempt.
+Temperature starts at 0.85, then uses 0.9 for zero-score histories or
+0.45 once the arm has earned partial credit. Logs include prompts, parent
+attempts, scores and code hashes ignoring blank and comment-only lines.

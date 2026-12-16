@@ -1,7 +1,9 @@
 """Local black-box parser experiment. No production writes or model tools."""
 import argparse
 from collections import Counter, defaultdict
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -148,9 +150,9 @@ def score(rows, expected, page_count):
                 passed=list(map(tuple,rows))==expected)
 
 
-def request(prompt):
+def request(prompt, seed=42, temperature=0.2):
     body = dict(model=MODEL, prompt=prompt, stream=False, keep_alive='15m',
-                options=dict(temperature=0.2,seed=42,num_ctx=4096,num_predict=900))
+                options=dict(temperature=temperature,seed=seed,num_ctx=4096,num_predict=900))
     req = Request('http://127.0.0.1:11434/api/generate', json.dumps(body).encode(),
                   {'Content-Type':'application/json'})
     with build_opener(ProxyHandler({})).open(req,timeout=600) as response:
@@ -159,25 +161,92 @@ def request(prompt):
                               ('prompt_eval_count','eval_count','total_duration','done_reason')}
 
 
-def run(pages, expected, folder):
+ARMS = 4
+BUDGET = 16
+
+
+def reward(result):
+    """Weighted F1 scores, reserving the final 5% for exact order."""
+    if result['passed']:
+        return 1.0
+    if 'error' in result:
+        return 0.0
+    matches = (0.15 * result['matching_headwords'] +
+               0.25 * result['correct_page_and_word'] +
+               0.55 * result['exact_entries'])
+    return 2 * matches / (result['expected'] + result['returned'])
+
+
+def choose(arms):
+    for arm in arms:
+        if not arm:
+            return arm
+    exploration = 2 * math.log(sum(map(len, arms)))
+    return max(arms, key=lambda arm: sum(r['reward'] for r in arm) / len(arm)
+               + math.sqrt(exploration / len(arm)))
+
+
+def propose(base, arms, attempt):
+    arm = choose(arms)
+    number = next(i for i, a in enumerate(arms, 1) if a is arm)
+    prompt = base + '\nStart your code with a one-line # comment describing your strategy.'
+    if not arm:
+        prompt += '\nInvent a different parsing strategy from all previous strategies. Think independently.'
+        for other in arms:
+            if other:
+                prompt += '\nPrevious strategy: ' + other[0]['strategy']
+        temperature = 0.85
+        parent = None
+    else:
+        best = max(reversed(arm), key=lambda r: r['reward'])
+        parent = best['attempt']
+        prompt += '\nBest submission in this strategy:\n' + best['code']
+        prompt += '\nAutomated results for this strategy (higher reward is better):'
+        for r in arm:
+            prompt += '\n' + json.dumps(dict(attempt=r['attempt'], strategy=r['strategy'],
+                                             reward=r['reward'], **r['result']))
+        prompt += (f'\nImprove attempt {parent}. Try a different approach if stuck. '
+                   'Avoid repeating previous code. Return full Python only.')
+        temperature = 0.45 if best['reward'] else 0.9
+    return arm, prompt, dict(arm=number, parent=parent, seed=41+attempt, temperature=temperature)
+
+
+def run(pages, expected, folder, bandit=False):
     base = TASK + diagnostics(pages)
     html = ['<body>'+body.decode_contents()+'</body>' for body in pages]
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     (folder/'initial.txt').write_text(base)
     history, last = [], ''
-    for attempt in range(1,LIMIT+1):
+    arms = [[] for _ in range(ARMS)]
+    seen = set()
+    for attempt in range(1, (BUDGET if bandit else LIMIT)+1):
         prompt = base
-        if history:
+        metadata = {}
+        if bandit:
+            arm, prompt, metadata = propose(base, arms, attempt)
+            (folder/f'prompt-{attempt}.txt').write_text(prompt)
+        elif history:
             prompt += '\nPrevious submission:\n'+last+'\nAutomated test history:\n'
             prompt += json.dumps(history)+'\nRevise your solution to pass. Return full Python only.'
         started = monotonic()
-        answer, usage = request(prompt)
+        answer, usage = (request(prompt, metadata['seed'], metadata['temperature'])
+                         if bandit else request(prompt))
         match = re.search(r'```(?:python|py)?\s*\n(.*?)```',answer,re.S|re.I)
         last = (match[1] if match else answer).strip()
         (folder/f'attempt-{attempt}.txt').write_text(last)
         result = score(execute(last,html),expected,len(pages))
+        if bandit:
+            strategy = last.partition('\n')[0][:160] if last.startswith('#') else 'unspecified'
+            source = '\n'.join(line for line in last.splitlines()
+                               if line.strip() and not line.lstrip().startswith('#'))
+            fingerprint = hashlib.sha256(source.encode()).hexdigest()
+            metadata.update(reward=reward(result), duplicate=fingerprint in seen, sha256=fingerprint)
+            seen.add(fingerprint)
+            arm.append(dict(attempt=attempt, code=last, strategy=strategy,
+                            result=result, reward=metadata['reward']))
+            metadata.update(pulls=len(arm), mean_reward=sum(r['reward'] for r in arm)/len(arm))
         history.append(result)
-        report = dict(attempt=attempt, seconds=round(monotonic()-started,2), **usage, **result)
+        report = dict(attempt=attempt, seconds=round(monotonic()-started,2), **usage, **metadata, **result)
         with (folder/'scores.jsonl').open('a') as log:
             print(json.dumps(report),file=log)
         print(json.dumps(report),flush=True)
@@ -189,6 +258,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--book',type=int,required=True)
     cli.add_argument('--output',type=Path,required=True)
+    cli.add_argument('--bandit', action='store_true', help='Explore Qwen strategies with UCB1')
     args = cli.parse_args()
     test = execute("def extract(pages): return [(0, 'a', pages[0].get_text())]",['<body>b</body>'])
     if test != [[0,'a','b']]:
@@ -207,7 +277,7 @@ def main():
     expected = [(indices[r['member']],r['headword'],r['definition']) for r in table.to_pylist()]
     if not expected:
         cli.error('Empty reference')
-    run([b for _,b in docs],expected,args.output)
+    run([b for _,b in docs],expected,args.output,bandit=args.bandit)
 
 
 if __name__ == '__main__':
