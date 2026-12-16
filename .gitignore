@@ -7,3 +7,5 @@ data/
 *.epub
 *.parquet
 .venv/
+
+/experiments/runs/

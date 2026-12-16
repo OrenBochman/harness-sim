@@ -1,0 +1,107 @@
+"""Run locally from the project root or browse previous experiments."""
+import argparse
+from contextlib import contextmanager
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import sys
+from threading import Thread
+import webbrowser
+
+import dashboard
+import sim_trial as sim
+
+
+@contextmanager
+def monitor(port, browser):
+    if port is None:
+        yield
+        return
+    try:
+        server = dashboard.listen(port)
+    except OSError:
+        server = dashboard.listen(0)
+    url = f'http://127.0.0.1:{server.server_port}/'
+    print(f'Dashboard  {url}')
+    with server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            if browser:
+                webbrowser.open(url)
+            yield
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def start(args):
+    name = datetime.now().strftime('%Y%m%d-%H%M%S-%f') + f'-book{args.book}'
+    root = dashboard.ROOT
+    folder = root/name
+    folder.mkdir(mode=0o700, parents=True)
+    models = {'both':sim.MODELS, 'gemma':sim.MODELS[1:], 'qwen':sim.MODELS[:1]}[args.model]
+    meta = dict(models=models, book=args.book, total=len(models)*args.attempts,
+                mode=args.memory, attempts=args.attempts, limit=args.limit, pid=os.getpid())
+    (folder/'run.json').write_text(json.dumps(meta))
+    with (folder/'run.log').open('x', buffering=1) as log:
+        def report(message):
+            line = f'{datetime.now():%H:%M:%S}  {message}'
+            print(line, file=log)
+            print(line, flush=True)
+
+        link = root/('.'+name)
+        link.symlink_to(name)
+        link.replace(root/'latest')
+        print(f'Run folder  {folder}\nFollow  tail -F {folder}/run.log')
+        report(f"Book {args.book} · {meta['total']} attempts · loading reference")
+        try:
+            with monitor(None if args.no_web else args.port, args.open):
+                sim.run(*sim.trial.load_trial(args.book), folder, args.attempts,
+                        models=models, mode=args.memory, limit=args.limit, report=report)
+                report('Complete. Browse results with ./experiment watch')
+        except (Exception, KeyboardInterrupt) as exc:
+            reason = type(exc).__name__
+            if isinstance(exc, ValueError) and str(exc) in (
+                    'Invalid source number', 'Empty reference', 'Invalid reference',
+                    'Isolated runner self-test failed'):
+                reason = str(exc)
+            report(f'Stopped ({reason}). Check book number, saved reference, Bubblewrap and Ollama.')
+            (folder/'stopped').write_text(reason)
+            return 1
+    return 0
+
+
+def main():
+    os.umask(0o077)
+    cli = argparse.ArgumentParser(description=__doc__)
+    sub = cli.add_subparsers(dest='action', required=True)
+    run = sub.add_parser('run', help='Launch a trial and live dashboard')
+    watch = sub.add_parser('watch', help='Browse local results until Ctrl-C')
+    for cmd in (run, watch):
+        cmd.add_argument('--port', type=int, default=8765)
+        cmd.add_argument('--open', action='store_true', help='Open in your default browser')
+    run.add_argument('--book', required=True, type=int)
+    run.add_argument('--model', choices=('qwen','gemma','both'), default='both')
+    run.add_argument('--memory', choices=('one','full','none'), default='one')
+    run.add_argument('--limit', type=int, help='Override maximum output tokens (1–1536)')
+    run.add_argument('--attempts', type=int, default=8, help='Attempts per model (default 8)')
+    run.add_argument('--no-web', action='store_true')
+    args = cli.parse_args()
+    if not 0 <= args.port <= 65535:
+        cli.error('Invalid port')
+    if args.action == 'run':
+        if args.attempts < 1 or (args.limit is not None and not 1 <= args.limit <= 1536):
+            cli.error('Invalid budget')
+        return start(args)
+    try:
+        with monitor(args.port, args.open):
+            from threading import Event
+            Event().wait()
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

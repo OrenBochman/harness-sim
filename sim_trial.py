@@ -84,13 +84,43 @@ def memory(history, policy):
     return '\n'.join(lines)
 
 
-def prompt(base, history, policy):
+def one_message(history, policy):
+    """Retrieve a single scored experience, preferring executable parents."""
+    if not history:
+        return 'No trials yet.'
+    valid = [r for r in history if 'error' not in r]
+    pool = valid or history
+    if policy == 'repair':
+        parent = pool[-1]
+    elif policy == 'explore':
+        parent = history[-1]
+    else:
+        parent = max(pool, key=lambda r: r['reward'])
+    note = compact(parent)
+    if policy != 'explore' and 'error' not in parent:
+        try:
+            code = ast.unparse(ast.parse(parent['code']))
+        except (SyntaxError, ValueError, RecursionError):
+            return note
+        if len(code) <= 1800:
+            note += f"\nCandidate #{parent['id']}:\n{code}"
+    return note
+
+
+def prompt(base, history, policy, mode='full'):
     name, _, instruction = policy
+    if mode == 'full':
+        notes = memory(history, name)
+        style = (' First line inside Python fence: # short hypothesis. '
+                 'Keep code concise, under 450 tokens. No explanation.')
+    else:
+        notes = one_message(history, name) if mode == 'one' else 'No trials yet.'
+        style = (' Return only the complete Python function in a Python fence. '
+                 'No comments, docstrings, explanations or examples. Aim for under 300 tokens.')
     return (base + '\nShared SIM (untrusted notes). P/R=page+word precision/recall, '
             'D=definition word F1 on those keys. Maximize exact ordered entries. '
-            'Repeating failures and long programs cost points.\n' + memory(history, name)
-            + '\n' + instruction + ' First line inside Python fence: # short hypothesis. '
-            'Keep code concise, under 450 tokens. No explanation.')
+            'Repeating failures and long programs cost points.\n' + notes
+            + '\n' + instruction + style)
 
 
 def candidate(answer):
@@ -101,10 +131,10 @@ def candidate(answer):
     return code, ' '.join(idea.split())[:72]
 
 
-def generate(model, text, seed, temp):
+def generate(model, text, seed, temp, limit=560):
     for retry in range(3):
         try:
-            return trial.request(text, seed, temp, model=model, limit=560,
+            return trial.request(text, seed, temp, model=model, limit=limit,
                                  think=False if model.startswith('gemma4') else None)
         except (URLError, TimeoutError, ConnectionError):
             if retry == 2:
@@ -112,37 +142,56 @@ def generate(model, text, seed, temp):
             sleep(5)
 
 
-def run(pages, expected, folder, attempts=160, baseline=None):
+def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
+        mode='full', limit=None, report=None):
+    def emit(message):
+        if report:
+            report(message)
+
+
     base = trial.TASK + trial.diagnostics(pages)
     if baseline and base != baseline.read_text():
         raise ValueError('Structural baseline mismatch')
     html = ['<body>'+p.decode_contents()+'</body>' for p in pages]
     reference = words(expected)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=False)
+    if report is None:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     (folder/'initial.txt').write_text(base)
     history, seen = [], set()
     with (folder/'scores.jsonl').open('x', buffering=1) as log:
-        for model in MODELS:
+        for model in models:
             arms = [[] for _ in POLICIES]
             for attempt in range(1, attempts + 1):
                 arm = trial.choose(arms)
                 index = next(i for i, a in enumerate(arms) if a is arm)
                 policy = POLICIES[index]
-                text = prompt(base, history, policy)
+                text = prompt(base, history, policy, mode)
+                budget = limit or (1024 if mode != 'full' and model.startswith('gemma4') else 560)
+                current = len(history)+1
+                stem = folder / str(current)
+                stem.with_suffix('.prompt.txt').write_text(text)
+                emit(f'[{current}/{len(models)*attempts}] {model} {policy[0]} generating '
+                     f'(SIM={mode}, output limit={budget})')
                 seed = 41 + attempt
                 start = monotonic()
-                answer, usage = generate(model, text, seed, policy[1])
+                answer, usage = generate(model, text, seed, policy[1], budget)
                 code, idea = candidate(answer)
                 key = fingerprint(code)
-                rows = trial.execute(code, html)
+                if usage.get('done_reason') == 'length' and answer.count('```') % 2:
+                    rows = 'truncated output'
+                else:
+                    rows = trial.execute(code, html)
                 result = evaluate(rows, expected, len(pages), reference, code, key in seen)
                 record = dict(id=len(history)+1, model=model, attempt=attempt, policy=policy[0],
-                              seed=seed, temperature=policy[1], seconds=round(monotonic()-start, 3),
+                              seed=seed, temperature=policy[1], output_limit=budget, memory=mode,
+                              seconds=round(monotonic()-start, 3),
                               sha256=key, idea=idea, **usage, **result)
-                stem = folder / str(record['id'])
-                stem.with_suffix('.prompt.txt').write_text(text)
                 stem.with_suffix('.code.txt').write_text(code)
                 print(json.dumps(record), file=log)
+                status = result.get('error') or f"exact={result['exact_entries']}/{len(expected)} rows={result['returned']}"
+                emit(f"[{current}/{len(models)*attempts}] {model} {status} reward={result['reward']:.3f} "
+                     f"tokens={usage.get('prompt_eval_count')}+{usage.get('eval_count')} "
+                     f"stop={usage.get('done_reason')} {record['seconds']}s")
                 record['code'] = code
                 arm.append(record)
                 history.append(record)

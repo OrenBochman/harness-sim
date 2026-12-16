@@ -2,6 +2,18 @@
 
 [Local EPUB lexicons, privacy controls and Parquet lookup](LEXICON.md)
 
+## Local experiment monitor
+
+[Run a trial and follow its logs](experiments/README.md) from the project root.
+
+```sh
+./experiment watch --open
+# Or start a trial with its own dashboard
+./experiment run --book 14 --model gemma --attempts 8 --open
+# Follow in a second terminal
+tail -F experiments/runs/latest/run.log
+```
+
 ## Hello, world!
 
 Can a single prompt edit that helped on one task travel to another task or model?
