@@ -81,7 +81,14 @@ def main():
     sub = cli.add_subparsers(dest='action', required=True)
     run = sub.add_parser('run', help='Launch a trial and live dashboard')
     watch = sub.add_parser('watch', help='Browse local results until Ctrl-C')
-    for cmd in (run, watch):
+    meta = sub.add_parser('meta', help='Continuous multi-book harness experiment')
+    meta.add_argument('--books', default='all', help='all or comma-separated book numbers')
+    meta.add_argument('--model', choices=sim.MODEL_SETS, default='all')
+    meta.add_argument('--block-seconds', type=int, default=90)
+    meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
+    meta.add_argument('--resume', action='store_true')
+    meta.add_argument('--no-web', action='store_true')
+    for cmd in (run, watch, meta):
         cmd.add_argument('--port', type=int, default=8765)
         cmd.add_argument('--open', action='store_true', help='Open in your default browser')
     run.add_argument('--book', required=True, type=int)
@@ -95,6 +102,17 @@ def main():
     args = cli.parse_args()
     if not 0 <= args.port <= 65535:
         cli.error('Invalid port')
+    if args.action == 'meta':
+        import meta_trial
+        if args.attempts < 0 or args.block_seconds <= 0:
+            cli.error('Invalid meta budget')
+        try:
+            return meta_trial.run(args, monitor)
+        except BlockingIOError:
+            cli.error('A meta run is already active')
+        except Exception as exc:
+            print(f'Meta stopped ({type(exc).__name__}). Check book numbers, references, Ollama and free disk.',file=sys.stderr)
+            return 1
     if args.action == 'run':
         if args.attempts < 1 or (args.limit is not None and not 1 <= args.limit <= 1536):
             cli.error('Invalid budget')

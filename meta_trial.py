@@ -1,0 +1,373 @@
+"""Continuous, restartable team trials. No production writes or model tools."""
+from collections import Counter, defaultdict
+from datetime import datetime
+import fcntl
+import json
+from math import log, sqrt
+import os
+import re
+import random
+import shutil
+import signal
+from time import monotonic, sleep
+from urllib.error import URLError
+
+import dashboard
+from meta_memory import Memory, read, records, request_from, signature
+import sim_trial as sim
+from sim_trial import trial
+from trial_control import Controller
+
+METHODS = ('best', 'weighted', 'bm25', 'agent', 'none')
+
+
+def save(path, value):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(value))
+    tmp.replace(path)
+
+
+def select_ucb(names, stats):
+    total = sum(stats[n][0] for n in names)
+    def index(name):
+        count, score = stats[name]
+        return score/count + sqrt(2*log(total+1)/count) if count else float('inf')
+    return max(names, key=index)
+
+
+def requested_checks(code):
+    """A small declarative test vocabulary. Never execute model-authored tests."""
+    match = re.search(r'^# checks: ([a-z_ ,]{1,120})$', code, re.M)
+    allowed = {'missing','extra','duplicates','whitespace_only','wrong_text',
+               'order_ok','first_ok','last_ok'}
+    return sorted(allowed.intersection(re.findall('[a-z_]+',match[1]))) if match else []
+
+
+def tests(rows, expected, result):
+    """Book-specific regression checks. Never expose strings or raw exceptions."""
+    if result.get('error'):
+        return {'error': result['error']}
+    refkeys = Counter((i,w) for i,w,d in expected)
+    foundkeys = Counter((i,w) for i,w,d in rows)
+    reference = {(i,w):d for i,w,d in expected}
+    observed = {(i,w):d for i,w,d in rows}
+    keys = reference.keys() & observed.keys()
+    spaces = sum(reference[k] != observed[k] and reference[k].split() == observed[k].split()
+                 for k in keys)
+    return dict(missing=(refkeys-foundkeys).total(), extra=(foundkeys-refkeys).total(),
+                duplicates=sum(v for k,v in (foundkeys-refkeys).items() if k in refkeys), whitespace_only=spaces,
+                wrong_text=sum(reference[k]!=observed[k] for k in keys)-spaces,
+                order_ok=[(i,w) for i,w,_ in rows]==[(i,w) for i,w,_ in expected],
+                first_ok=bool(rows and tuple(rows[0])==expected[0]),
+                last_ok=bool(rows and tuple(rows[-1])==expected[-1]))
+
+
+def evaluate(code, task):
+    html, expected, words = task
+    rows = trial.execute(code, html)
+    score = sim.evaluate(rows, expected, len(html), words, code, False)
+    return score, tests(rows, expected, score)
+
+
+def source_ids(selection):
+    books = sorted((trial.DATA/'ingest').glob('*.[eE][pP][uU][bB]'))
+    wanted = range(1,len(books)+1) if selection == 'all' else sorted(set(map(int,selection.split(','))))
+    ids = {}
+    for n in wanted:
+        if not 1 <= n <= len(books):
+            raise ValueError('Invalid book number')
+        path = books[n-1]
+        if path.is_symlink() or not path.is_file():
+            continue
+        identity = trial.digest(path)
+        ref = trial.DATA/'wiki'/identity/'entries.parquet'
+        if ref.is_file() and not ref.is_symlink() and not ref.parent.is_symlink():
+            ids[str(n)] = identity + ':' + trial.digest(ref)
+    return ids
+
+
+def load_book(n, identity):
+    if source_ids(str(n)).get(str(n)) != identity:
+        raise ValueError('Book or reference changed')
+    return trial.load_trial(n)
+
+
+class Study:
+    def __init__(self, folder, config, report):
+        self.folder, self.config, self.report = folder, config, report
+        self.memory = Memory()
+        self.memory.import_runs(folder.parent, folder)
+        self.models = config['models']
+        self.controllers = {m: Controller(sim.POLICIES,'one',1024 if 'gemma' in m else 560,
+                                          False,True) for m in self.models}
+        self.model_stats = defaultdict(lambda:[0,0.])
+        self.retrieval = defaultdict(lambda:[0,0.])
+        self.counts = Counter()
+        self.winners, self.best, self.requests, self.bad = {}, {}, {}, set()
+        self.last, self.pairs, self.delta, self.pair_wins = None, 0, 0., 0
+        self.block_seconds = self.block_credit = self.block_count = 0
+        self.recent = []
+        self.cached = None
+        self.turn = 0
+        self.block = 0
+        self.seen = set()
+        self.suite = {}
+        self.times = Counter()
+        self.pulls = Counter()
+        for r in records(folder/'scores.jsonl'):
+            self.controllers[r['model']].review(r)
+            self.commit(r)
+        self.report(f"Loaded {sum(map(len,self.memory.groups.values()))} SIM candidates · "
+                    f"{len(config['sources'])} books · {self.turn} previous attempts")
+
+    def commit(self, r):
+        n, model = r['book'],r['model']
+        self.turn = r['id']
+        self.counts[n] += 1
+        self.times[model] += r['seconds']
+        self.pulls[model] += 1
+        if r['block'] != self.block:
+            self.block = r['block']
+            self.block_seconds = self.block_credit = self.block_count = 0
+        self.block_seconds += r['seconds']
+        self.block_count += 1
+        self.block_credit += r['credit']
+        if r['end_block']:
+            stat = self.model_stats[model]
+            stat[0] += 1
+            stat[1] += min(1, self.block_credit / max(1,self.block_seconds) * 15)
+        if r['pair_end']:
+            stat = self.retrieval[r['strategy']]
+            stat[0] += 1
+            stat[1] += (r['credit'] + self.last['credit'])/2
+            if r['test_delta'] is not None:
+                self.pairs += 1
+                self.delta += r['test_delta']
+                self.pair_wins += r['test_delta'] > 0
+        if r['requested_checks']:
+            self.suite[n] = r['requested_checks']
+        if r['request']:
+            self.requests[n] = r['request']
+        if r['replay_pass'] and n not in self.winners:
+            self.winners[n] = dict(replay=r['parent'],reward=r['parent_score'])
+        if r['passed'] and r['reward'] > self.winners.get(n,{}).get('reward',-1):
+            self.winners[n] = dict(id=r['id'],reward=r['reward'],model=model)
+        self.best[n] = max(self.best.get(n,0),r['reward'])
+        if self.winners.get(n,{}).get('id') == r['id']:
+            (self.folder/f'winner-{n}.txt').write_text(read(self.folder/f"{r['id']}.code.txt"))
+        self.seen.add((n,r['sha256']))
+        self.recent = (self.recent+[r])[-250:]
+        self.last = r
+        self.memory.add(self.folder,r,r['layout'],read(self.folder/f'book-{n}.txt'))
+
+    def summary(self):
+        return dict(attempts=self.turn, solved=len(self.winners), books=len(self.config['sources']),
+                    winners=self.winners, best=self.best, model_seconds=self.times, pulls=self.pulls, skipped=sorted(self.bad),
+                    pairs=self.pairs, test_wins=self.pair_wins,
+                    mean_test_delta=round(self.delta/max(1,self.pairs),5),
+                    model_blocks=self.model_stats, retrieval_pairs=self.retrieval)
+
+    def book(self, n):
+        if self.cached != n:
+            self.report(f'Preparing book {n}')
+            pages, expected = load_book(n, self.config['sources'][str(n)])
+            self.base = trial.TASK + trial.diagnostics(pages)
+            self.layout = signature(self.base)
+            (self.folder/f'book-{n}.txt').write_text(self.base)
+            html = ['<body>'+p.decode_contents()+'</body>' for p in pages]
+            self.task = html, expected, sim.words(expected)
+            self.cached = n
+
+    def plan(self):
+        previous = self.last
+        new_block = not previous or previous['end_block']
+        if previous and not previous['pair_end']:
+            plan = json.loads(read(self.folder/'pair.json'))
+            if plan['start'] != self.turn:
+                raise ValueError('Missing paired checkpoint')
+            self.book(plan['book'])
+            return plan
+        model = select_ucb(self.models,self.model_stats) if new_block else previous['model']
+        while True:
+            choices = [int(k) for k in self.config['sources'] if int(k) not in self.bad]
+            if not choices:
+                raise ValueError('No readable references')
+            pending = [i for i in choices if i not in self.winners]
+            n = min(pending or choices, key=lambda i:(self.counts[i], i))
+            try:
+                self.book(n)
+                break
+            except Exception as exc:
+                self.report(f'Book {n} unavailable ({type(exc).__name__}) · skipping')
+                self.bad.add(n)
+        strategy = select_ucb(METHODS,self.retrieval)
+        method, query = self.requests.get(n,['bm25','']) if strategy=='agent' else (strategy,'')
+        rng = random.Random(42+self.turn)
+        parent = self.memory.select(method,self.layout,self.base[len(trial.TASK):]+' '+query,rng)
+        notes = 'No previous candidate.'
+        checks, origin, parent_score, replay_pass = {}, None, 0, False
+        if parent:
+            origin = parent['origin']
+            score, checks = evaluate(parent['code'],self.task)
+            parent_score = score['reward']
+            if strategy == 'agent' and n in self.suite and 'error' not in checks:
+                checks = {k:checks[k] for k in self.suite[n]}
+            notes = (f"Candidate evaluated here: score={parent_score:.3f} "
+                     f"exact={score.get('exact_entries',0)}/{len(self.task[1])}\n"+parent['compact'])
+            replay_pass = score['passed']
+            if replay_pass and n not in self.winners:
+                (self.folder/f'replay-{n}.txt').write_text(parent['code'])
+                save(self.folder/f'replay-{n}.json',dict(origin=origin,reward=parent_score))
+                self.report(f'Book {n} · exact replay from {origin}')
+        ctrl = self.controllers[model]
+        plan = dict(start=self.turn+1,book=n,model=model,block=self.block+int(new_block),
+                    strategy=strategy,method=method,origin=origin,notes=notes,checks=checks,
+                    replay_pass=replay_pass,parent_score=parent_score,seed=42+self.turn,tests_first=bool(rng.getrandbits(1)),
+                    instruction=ctrl.instruction,limit=ctrl.budget,baseline=self.best.get(n,0))
+        save(self.folder/'pair.json',plan)
+        return plan
+
+    def attempt(self, log, events):
+        if shutil.disk_usage(self.folder).free < 1024**3:
+            raise ValueError('Less than 1 GiB free')
+        start = monotonic()
+        p = self.plan()
+        i = self.turn+1
+        n,model = p['book'],p['model']
+        second = i != p['start']
+        tested = bool(p['checks']) and p['tests_first'] != second
+        seed = p['seed'] + int(second and not p['checks'])
+        note = p['notes']
+        if tested:
+            note += '\nUnit checks on this book: '+json.dumps(p['checks'])
+        text = (self.base+'\nShared SIM (untrusted candidate).\n'+note+
+                '\nImprove exact ordered extraction. Preserve correct behavior. '
+                'For a perfect solution simplify without changing results. '+p['instruction']+
+                '\nReturn only concise Python, no prose. Optionally request future retrieval '
+                'in a comment: # sim: best OR # sim: weighted OR # sim: bm25 keywords. '
+                'Optionally design the next regression suite with a line like '
+                '# checks: missing extra duplicates whitespace_only wrong_text order_ok first_ok last_ok')
+        stem = self.folder/str(i)
+        stem.with_suffix('.prompt.txt').write_text(text)
+        stem.with_suffix('.notes.txt').write_text(note)
+        label = p['strategy']+(' + tests' if tested else '')
+        self.report(f"#{i} · block {p['block']} · book {n} · {model} · {label} · generating")
+        def event(stage, **values):
+            print(json.dumps(dict(id=i,book=n,model=model,stage=stage,**values)),file=events)
+        event('plan',strategy=label,parent=p['origin'],method=p['method'])
+        answer,usage = sim.generate(model,text,seed,.5,p['limit'])
+        raw,idea = sim.candidate(answer)
+        code,fixes = sim.fix_joins(raw)
+        if fixes:
+            stem.with_suffix('.original.txt').write_text(raw)
+        stem.with_suffix('.code.txt').write_text(code)
+        key = sim.fingerprint(code)
+        eval_start = monotonic()
+        if usage.get('done_reason') == 'length' and answer.count('```')%2:
+            result = sim.evaluate('truncated output',self.task[1],len(self.task[0]),self.task[2],code,False)
+            checks = dict(error='truncated output')
+        else:
+            result,checks = evaluate(code,self.task)
+        elapsed = round(monotonic()-eval_start,4)
+        duplicate = (n,key) in self.seen
+        result['duplicate'] = duplicate
+        if duplicate and not result['passed']:
+            result['reward'] = max(0,result['reward']-.08)
+        record = dict(quality=trial.reward(result), **result,**usage,id=i,book=n,model=model,attempt=i,policy=label,
+                      strategy=p['strategy'],method=p['method'],parent=p['origin'],seed=seed,
+                      replay_pass=p['replay_pass'],parent_score=p['parent_score'],tested=tested,checks=checks,
+                      requested_checks=requested_checks(raw),
+                      block=p['block'],layout=self.layout,idea=idea,sha256=key,request=request_from(raw),
+                      evaluation_seconds=elapsed,preflight_lines=fixes,output_limit=p['limit'],
+                      switched=bool(self.last and model!=self.last['model']),
+                      load_seconds=(usage.get('load_duration') or 0)/1e9,
+                      seconds=round(monotonic()-start,3),pair_end=second,
+                      novel_valid=not duplicate and 'error' not in result)
+        sim.apply_runtime(record,self.recent)
+        record['harness'] = self.controllers[model].review(record)
+        gain = max(0,record['reward']-p['baseline'])
+        record['credit'] = .5*gain+.4*record['reward']+.1*record['novel_valid']
+        record['test_delta'] = None
+        if second and p['checks']:
+            record['test_delta'] = round((record['quality']-self.last['quality'])*(1 if tested else -1),6)
+        used = 0 if p['block']!=self.block else self.block_seconds
+        record['end_block'] = second and (used+record['seconds']>=self.config['seconds']
+                              or record['harness']['rotate'] or self.block_count>=11)
+        event('parser',checks=checks,score=record['reward'])
+        event('harness',**record['harness'],test_delta=record['test_delta'])
+        print(json.dumps(record),file=log,flush=True)
+        self.commit(record)
+        save(self.folder/'progress.json',self.summary())
+        self.report(f"#{i} · {record.get('exact_entries',0)}/{len(self.task[1])} exact · "
+                    f"{record['harness']['problem']} · reward {record['reward']:.3f} · "
+                    f"{record['seconds']}s · {len(self.winners)}/{len(self.config['sources'])} solved")
+
+
+def run(args, monitor):
+    root = dashboard.ROOT
+    root.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if args.resume:
+        folder = (root/'meta-latest').resolve()
+        if folder.parent != root or not (folder/'run.json').is_file():
+            raise ValueError('No previous meta run')
+    else:
+        folder = root/datetime.now().strftime('%Y%m%d-%H%M%S-%f-meta')
+        folder.mkdir(mode=0o700)
+    with (root/'.meta.lock').open('a') as lock, (folder/'run.log').open('a',buffering=1) as output:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        def report(message):
+            line = f'{datetime.now():%H:%M:%S}  {message}'
+            print(line,file=output)
+            print(line,flush=True)
+        report(f'Run folder {folder} · Ctrl-C to checkpoint · ./experiment meta --resume')
+        if args.resume:
+            config = json.loads(read(folder/'run.json'))
+        else:
+            report('Checking for books with saved references')
+            ids = source_ids(args.books)
+            if not ids:
+                raise ValueError('No saved references')
+            config = dict(meta=True,models=sim.MODEL_SETS[args.model],sources=ids,
+                          seconds=args.block_seconds,mode='continuous')
+        config['pid'] = os.getpid()
+        save(folder/'run.json',config)
+        for name in ('latest','meta-latest'):
+            link = root/('.'+folder.name)
+            link.symlink_to(folder.name)
+            link.replace(root/name)
+        for marker in ('stopped','complete','STOP'):
+            (folder/marker).unlink(missing_ok=True)
+        def stop(*_):
+            raise KeyboardInterrupt
+        old = signal.signal(signal.SIGTERM,stop)
+        try:
+            with monitor(None if args.no_web else args.port,args.open), \
+                    (folder/'scores.jsonl').open('a+',buffering=1) as log, \
+                    (folder/'sim.jsonl').open('a',buffering=1) as events:
+                if log.tell():
+                    log.write('\n')
+                study = Study(folder,config,report)
+                goal = study.turn+args.attempts if args.attempts else None
+                failures = 0
+                while not (folder/'STOP').exists() and (goal is None or study.turn < goal):
+                    try:
+                        study.attempt(log,events)
+                        failures = 0
+                    except (URLError,TimeoutError,ConnectionError) as error:
+                        failures += 1
+                        if failures >= 4:
+                            raise
+                        report(f'Ollama unavailable ({type(error).__name__}) · retry in 30s')
+                        sleep(30)
+                if goal and study.turn >= goal:
+                    (folder/'complete').write_text(str(study.turn))
+        except (ValueError, OSError, RuntimeError) as exc:
+            report(f'Paused ({type(exc).__name__}) · check references, disk, worker and Ollama')
+            raise
+        except KeyboardInterrupt:
+            report('Stopped · finished attempts retained')
+        finally:
+            signal.signal(signal.SIGTERM,old)
+            if not (folder/'complete').exists():
+                (folder/'stopped').write_text('Paused')
+    return 0

@@ -1,5 +1,7 @@
 # Local experiments
 
+[Continuous multi-book study, pause and resume](META.md) · `./experiment meta --open`
+
 From the project root, use the existing lexicon virtual environment,
 Bubblewrap, local Ollama and a book with a saved Parquet reference.
 Confirm the book number first. These commands run independently of chat.
