@@ -313,3 +313,21 @@ class TestLexicon(unittest.TestCase):
         lex.ingest(path, self.wiki, report=report)
         self.assertEqual(report['action'], 'rebuild')
         self.assertEqual(len(list(lex.lookup(self.wiki, 'Wil iams'))), 1)
+
+    def test_toc_chapters(self):
+        toc = ''.join(f'<p><a href="#{i}"><span class="label">Item {i}</span></a></p>' for i in range(14))
+        pages = [f'<div><p> </p><p><a href="#toc">Item {i}</a></p><p>First</p>'
+                 '<p>Next <a href="#other">link</a></p></div>' for i in range(14)]
+        path = self.book('chapters', '<p>Intro</p>', toc, *pages, '<p>End</p>')
+        rows, docs = lex.parse(path, {})
+        self.assertEqual(len(rows), 14)
+        self.assertEqual(rows[0]['adapter'], 'toc-chapters')
+        self.assertEqual(rows[0]['member'], 'OPS/p 2.xhtml')
+        self.assertEqual(rows[-1]['definition'], 'First\n\nNext link')
+        self.assertIn('Intro', docs['front'][0])
+        self.assertIn('End', docs['back'][0])
+        from auto_lexicon import toc_chapters
+        for bad in ('<p><a href="#">Other</a></p><p>Text</p>',
+                    '<p>Item 13</p><p>Text</p>', '<p><a href="#">Item 13</a></p>'):
+            with ZipFile(self.book('bad', toc, *pages[:-1], bad)) as z:
+                self.assertEqual(toc_chapters(list(lex.chapters(z, keep_links=True))), [])

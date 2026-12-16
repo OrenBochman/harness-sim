@@ -23,6 +23,28 @@ def ordered(words):
             and sum(x <= y for x, y in zip(keys, keys[1:])) >= .75 * (len(keys) - 1))
 
 
+def toc_chapters(pages):
+    for start, (_, body) in enumerate(pages):
+        labels = [plain(a) for a in body.select("p a[href]") if plain(a)]
+        if len(labels) < 12 or start + len(labels) >= len(pages):
+            continue
+        result = []
+        for offset, label in enumerate(labels, 1):
+            chapter_index = start + offset
+            chapter_body = pages[chapter_index][1]
+            nonempty = [p for p in chapter_body.find_all("p") if plain(p)]
+            if len(nonempty) < 2:
+                break
+            link = nonempty[0].select_one("a[href]")
+            if link is None or plain(link) != label or plain(nonempty[0]) != label:
+                break
+            definition = "\n\n".join(plain(p) for p in nonempty[1:])
+            result.append((chapter_index, nonempty[0], label, definition))
+        if len(result) == len(labels):
+            return result
+    return []
+
+
 def detect(pages):
     """Collect repeated structures. Never depend on filenames or class literals."""
     pairs, blocks, spans, headings = (defaultdict(list) for _ in range(4))
@@ -50,6 +72,11 @@ def detect(pages):
                     if word and plain(node).startswith(word):
                         spans[style(head)].append((chapter, node, head))
                         break
+    # A fully matched TOC outranks styling on the TOC labels themselves.
+    if linked >= 12 and len(pages) >= 13:
+        chapters = toc_chapters(pages)
+        if chapters:
+            return 'toc-chapters', chapters
     for candidates in sorted(pairs.values(), key=len, reverse=True):
         if len(candidates) >= 12 and len({c for c, _, _ in candidates}) > len(pages) / 2:
             if ordered([plain(h) for _, h, _ in candidates]):
@@ -99,6 +126,17 @@ def extract(pages, mode, candidates):
         from paged_text import extract_paged
         return extract_paged(candidates)
     docs = dict(front=[], back=[], between=[])
+    if mode == 'toc-chapters':
+        first, last = candidates[0][0], candidates[-1][0]
+        for c, (_, body) in enumerate(pages):
+            if first <= c <= last:
+                continue
+            for a in body.find_all('a'):
+                a.unwrap()
+            md = markdownify(str(body), heading_style='ATX').strip()
+            if md:
+                docs['front' if c < first else 'back'].append(md)
+        return candidates, docs
     by_page = defaultdict(list)
     for c, h, other in candidates:
         by_page[c].append((h, other))

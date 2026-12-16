@@ -249,3 +249,12 @@ automatic cleanup. Headword changes also update the lookup key. Use
 `ingest --dry-run` then `ingest` to apply. Removing a rule reverses it on the
 next import from the original EPUB. Keep that EPUB in the inbox. A changed
 edition has a separate corrections file. Do not edit generated files directly.
+
+## One chapter per linked term
+
+The toc-chapters detector looks for at least twelve table-of-contents links
+whose labels match the linked first nonempty paragraph of each subsequent
+chapter, in order. It takes the remaining nonempty paragraphs as the
+definition. This exact sequence check takes precedence over generic styling
+on the contents page. Non-paragraph material inside entries is outside
+this adapter's scope.
