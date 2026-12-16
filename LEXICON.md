@@ -203,9 +203,9 @@ that include qualifiers. Nothing from the inbox should be pasted into chat.
 
 ## Linked-index text repair
 
-A linked-index book with repeated evidence of lost double Ls gets a second
-definition column. `definition_original` preserves the previous extraction,
-including its paragraph breaks. Lookup uses the cleaned `definition`.
+Lookup and default exports use only the cleaned `definition`. For an audit,
+`ingest --keep-original` retains `definition_original` when supplied by
+cleanup or definition overrides. The next default ingest drops it again.
 The parser examines spaces before collapsing whitespace, checks candidate
 spellings against a small built-in list and available local US/UK word lists
 in /usr/share/dict, and joins likely lowercase continuations of long lines.
@@ -228,3 +228,24 @@ accepted label starts back matter. Candidate boundaries outside the
 alphabetical run but inside the body stay in the preceding definition and
 are copied to `review.md` for local inspection. Review counts for this
 adapter indicate uncertain boundaries, not blank definitions.
+
+
+## Private corrections
+
+Beside the affected entries.parquet, create `corrections.json` in that
+source's directory under data/wiki. This file belongs to you. The importer
+never replaces it. Example with invented mistakes:
+
+```json
+{
+  "definition": {"spe ling": "spelling", "spel s": "spells"},
+  "headword": {"Spel ing": "Spelling"}
+}
+```
+
+Both fields are optional. Rules are case-sensitive literal phrases bounded
+by non-word characters. Longest matches win. Replacements run once after
+automatic cleanup. Headword changes also update the lookup key. Use
+`ingest --dry-run` then `ingest` to apply. Removing a rule reverses it on the
+next import from the original EPUB. Keep that EPUB in the inbox. A changed
+edition has a separate corrections file. Do not edit generated files directly.

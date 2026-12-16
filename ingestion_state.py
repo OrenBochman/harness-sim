@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 COMMON = 1
 VERSIONS = {name: 1 for name in ('selectors', 'linked-index', 'headings',
                                 'inline', 'paired-blocks', 'sibling-divs', 'paged-text')}
+VERSIONS['linked-index'] = 2
 MANIFEST = 'ingest.json'
 ARTIFACTS = {'entries.parquet', 'front.md', 'between.md', 'back.md', 'review.md'}
 WORD = re.compile(r"[^\W_]+(?:[’'‐‑-][^\W_]+)*")

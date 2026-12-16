@@ -5,7 +5,7 @@ import re
 
 # Small portable core. Optional local word lists cover additional inflections.
 CORE = frozenset("""
-all well will still full call called calling calls follow follows following
+all well will williams still full call called calling calls follow follows following
 followed allow allowed allows allowing small smaller fall fell tell
 usually generally especially really actually finally commonly equally
 normally literally essentially originally occasionally naturally logically

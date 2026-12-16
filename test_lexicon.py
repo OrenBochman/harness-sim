@@ -280,3 +280,36 @@ class TestLexicon(unittest.TestCase):
                  for letter in 'ABCDEF']
         with self.assertRaises(lex.UnsupportedLayout):
             lex.parse(self.book('prose', *pages), {})
+
+    def test_local_corrections(self):
+        path = self.book('overrides', '<dl><dt>Term</dt><dd>First.</dd>'
+                         '<dt>Wil iams</dt><dd>He cal s. Recall cal sX.</dd></dl>')
+        lex.ingest(path, self.wiki)
+        dest, = self.wiki.iterdir()
+        rules = dest / 'corrections.json'
+        rules.write_text(json.dumps({'headword': {'Wil iams': 'Williams'},
+                                     'definition': {'cal s': 'calls', 'calls': 'phones'}}))
+        report = {}
+        lex.ingest(path, self.wiki, report=report)
+        self.assertEqual(report['action'], 'rebuild')
+        self.assertEqual(report['corrections'], 2)
+        page, = lex.lookup(self.wiki, 'williams')
+        self.assertEqual(page['story'][0]['text'], 'He calls. Recall cal sX.')
+        rows = lex.pq.read_table(dest / 'entries.parquet').to_pylist()
+        self.assertEqual(rows[1]['headword_original'], 'Wil iams')
+        self.assertNotIn('definition_original', rows[1])
+        lex.ingest(path, self.wiki, report=report, keep_original=True)
+        rows = lex.pq.read_table(dest / 'entries.parquet').to_pylist()
+        self.assertEqual(rows[1]['definition_original'], 'He cal s. Recall cal sX.')
+        lex.ingest(path, self.wiki, report=report)
+        self.assertEqual(report['action'], 'rebuild')
+        self.assertNotIn('definition_original', lex.pq.read_schema(dest / 'entries.parquet').names)
+        lex.ingest(path, self.wiki, report=report)
+        self.assertEqual(report['action'], 'skip')
+        rules.write_text('{"definition":{"x":"y","x":"z"}}')
+        with self.assertRaises(lex.InvalidCorrections):
+            lex.ingest(path, self.wiki)
+        rules.unlink()
+        lex.ingest(path, self.wiki, report=report)
+        self.assertEqual(report['action'], 'rebuild')
+        self.assertEqual(len(list(lex.lookup(self.wiki, 'Wil iams'))), 1)

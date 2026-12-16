@@ -27,3 +27,10 @@ class TestCleanup(unittest.TestCase):
         nodes = BeautifulSoup('<p>Short</p><p>line</p><p>' + 'word ' * 15 +
                               '</p><p><b>heading</b></p>', 'html.parser')
         self.assertEqual(clean_definition(nodes.select('p')).count('\n\n'), 3)
+
+    def test_portable_double_l_and_original(self):
+        from corrections import apply_rules
+        self.assertEqual(repair('Wil iams cal s', CORE), 'Williams calls')
+        rows = [dict(definition='A long word', definition_original='A\n\nlong word')]
+        apply_rules(rows, {'definition': {'long word': 'term'}}, str.casefold)
+        self.assertEqual(rows[0]['definition_original'], 'A\n\nlong word')

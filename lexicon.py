@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZipFile
 
+from corrections import InvalidCorrections, apply_rules, load_rules
 from ingestion_state import MANIFEST, ARTIFACTS, Stats, digest, measure, plan, signature
 from auto_lexicon import detect, extract, UnsupportedLayout
 
@@ -236,7 +237,7 @@ def layout(path, wiki):
     return len(report)
 
 
-def ingest(path, wiki, *, adapter=None, report=None, force=False, dry_run=False):
+def ingest(path, wiki, *, adapter=None, report=None, force=False, dry_run=False, keep_original=False):
     sidecar = path.with_suffix('.json')
     if path.is_symlink() or sidecar.is_symlink() or wiki.is_symlink():
         raise ValueError('Symlinks are unsupported')
@@ -246,17 +247,25 @@ def ingest(path, wiki, *, adapter=None, report=None, force=False, dry_run=False)
     dest = wiki / digest(path)
     if dest.is_symlink():
         raise ValueError('Invalid destination')
-    action, state = plan(dest, profile, force)
+    rules = load_rules(dest)
+    config = {'parser_profile': profile, 'corrections': rules} if rules else profile
+    if keep_original:
+        config = {'settings': config, 'keep_original': True}
+    action, state = plan(dest, config, force)
     output = dest / 'entries.parquet'
     if action == 'verify' or (not dry_run and action in ('create', 'rebuild')):
         rows, documents = parse(path, profile)
         if rows[0]['source_id'] != dest.name:
             raise ValueError('Input changed during import')
+        hits = apply_rules(rows, rules, key)
+        if not keep_original:
+            for row in rows:
+                row.pop('definition_original', None)
         table = pa.Table.from_pylist(rows)
         markdown = {f'{part}.md': ('\n\n'.join(blocks) + '\n').encode('utf8')
                     for part, blocks in documents.items()}
         parser = rows[0].get('adapter', adapter or 'selectors')
-        state = dict(parser=parser, signature=signature(parser, profile),
+        state = dict(parser=parser, signature=signature(parser, config), corrections=hits,
                      review=len(documents.get('review', [])))
         if action == 'verify':
             # Adopt old exports only after a content comparison. Never replace
@@ -292,6 +301,7 @@ def ingest(path, wiki, *, adapter=None, report=None, force=False, dry_run=False)
     stats = measure(output) if output.is_file() else None
     if report is not None:
         report.update(action=action, source=dest.name, stats=stats,
+                      corrections=state.get('corrections', 0) if state else 0,
                       parser=state['parser'] if state else 'pending',
                       review=state['review'] if state else None)
     return stats.entries if stats else 0
@@ -338,6 +348,8 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest='action', required=True)
     ingest_cmd = commands.add_parser('ingest')
+    ingest_cmd.add_argument('--keep-original', action='store_true',
+                            help='Retain definition_original when cleanup or rules supply it')
     ingest_cmd.add_argument('--force', action='store_true', help='Rebuild even modified outputs')
     ingest_cmd.add_argument('--dry-run', action='store_true', help='Preview and measure current files')
     selection = ingest_cmd.add_mutually_exclusive_group()
@@ -382,7 +394,8 @@ def main():
                 adapter = 'linked-index' if args.first_linked else None
                 report = {}
                 ingest(path, wiki, adapter=adapter, report=report,
-                       dry_run=args.dry_run, force=args.force or args.book is not None)
+                       keep_original=args.keep_original, dry_run=args.dry_run,
+                       force=args.force or args.book is not None)
                 action, stats = report['action'], report['stats']
                 actions[action] += 1
                 if action == 'protected':
@@ -392,10 +405,13 @@ def main():
                     seen.add(report['source'])
                 details = str(stats) if stats else 'no existing Parquet'
                 review = f" | {report['review']} review candidates" if report['review'] else ''
+                if report['corrections'] and not args.dry_run:
+                    review += f" | {report['corrections']} correction matches"
                 print(f"Book {count} [{action}] {report['parser']} | {details}{review}", flush=True)
         except Exception as exc:
             failures += 1
-            reason = {UnsupportedLayout: 'Unrecognized layout. Run layout and add a sidecar.',
+            reason = {InvalidCorrections: 'Check corrections.json for duplicate keys or invalid replacements.',
+                      UnsupportedLayout: 'Unrecognized layout. Run layout and add a sidecar.',
                       FileNotFoundError: 'File moved during processing. Rerun ingest.',
                       BadZipFile: 'Invalid EPUB archive.',
                       json.JSONDecodeError: 'Invalid JSON in profile.',
