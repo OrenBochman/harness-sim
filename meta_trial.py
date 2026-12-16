@@ -337,6 +337,10 @@ class Study:
             stem.with_suffix('.original.txt').write_text(raw)
         eval_start = monotonic()
         error, sample_checks = None, {}
+        if usage.get('repeat_aborts'):
+            self.report(f"#{i} · token repeat limit ×{usage['repeat_aborts']} · final seed {usage['effective_seed']}")
+        if usage.get('done_reason') == 'repeat_limit':
+            error = 'token repeat limit'
         if usage.get('done_reason') == 'length' and (helper or answer.count('```')%2):
             error = 'truncated output'
         if helper:
@@ -380,7 +384,7 @@ class Study:
         record['harness'] = self.controllers[model].review(record)
         assign_credit(record, p['baseline'])
         record['test_delta'] = None
-        if second and p['checks']:
+        if second and p['checks'] and not (usage.get('repeat_aborts') or self.last.get('repeat_aborts')):
             record['test_delta'] = round((record['quality']-self.last['quality'])*(1 if tested else -1),6)
         used = 0 if p['block']!=self.block else self.block_seconds
         record['end_block'] = second and (used+record['seconds']>=self.config['seconds']

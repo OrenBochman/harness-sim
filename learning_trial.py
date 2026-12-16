@@ -23,7 +23,8 @@ def compact(base):
 def add_usage(total, usage):
     for field in ('prompt_eval_count','eval_count','load_duration','total_duration'):
         total[field] += usage.get(field) or 0
-    total['calls'] += 1
+    total['repeat_aborts'] += usage.get('repeat_aborts',0)
+    total['calls'] += 1 + usage.get('repeat_aborts',0)
 
 
 def generate(model,text,seed,temp,limit,usage):
@@ -41,12 +42,20 @@ def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy
         request = prompt
         if j:
             request += '\nTry a different algorithm. Repeating the original or previous edit fails.'
+        previous = usage['repeat_aborts']
         answer, stop = generate(model,request,seed+j,t,320,usage)
         raw,_ = sim.candidate(answer)
         code, fixes = sim.fix_joins(raw)
         edit = edits.replacement(role,code)
         draw = dict(temperature=t,seed=seed+j,stop=stop,raw=raw)
         draws.append(draw)
+        if usage['repeat_aborts'] > previous:
+            draw['repeat_aborts'] = usage['repeat_aborts'] - previous
+            draw['effective_seed'] = seed+j+draw['repeat_aborts']-int(stop=='repeat_limit')
+        if stop=='repeat_limit':
+            draw['rejected'] = 'token repeat limit'
+            rejects['token repeat limit'] += 1
+            break
         if stop=='length' or not edit:
             reason = 'truncated output' if stop=='length' else 'invalid helper signature'
         else:
@@ -271,6 +280,8 @@ class Research:
         s.report(f'#{i} · B{n} · {model} · {role} · {strategy} T={temp:.2f} · {cause}')
         chosen,draws,rejections = propose(model,prompt,role,parts,self.policy,self.seen,n,
                                           1000+4*i,temp,strategy,usage)
+        if usage['repeat_aborts']:
+            s.report(f"#{i} · token repeat limit ×{usage['repeat_aborts']} · resampled locally")
         meta.save(stem.with_suffix('.draws.json'),draws)
         evaluation = monotonic()
         error,stage,sample = None,None,{}

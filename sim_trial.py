@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import re
 from time import monotonic, sleep
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 import zlib
 
 import parser_trial as trial
@@ -138,11 +138,27 @@ def candidate(answer):
 
 
 def generate(model, text, seed, temp, limit=560):
+    repeats = 0
+    think = False if model.startswith(('gemma4', 'qwen3.5', ORNITH)) else None
     for retry in range(3):
         try:
-            return trial.request(text, seed, temp, model=model, limit=limit,
-                                 think=False if model.startswith(('gemma4', 'qwen3.5', ORNITH)) else None)
-        except (URLError, TimeoutError, ConnectionError):
+            answer, usage = trial.request(text, seed + repeats, temp, model=model,
+                                          limit=limit, think=think)
+            if repeats:
+                usage.update(repeat_aborts=repeats, effective_seed=seed + repeats)
+            return answer, usage
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            if isinstance(exc, HTTPError):
+                # A decoding loop is specific to this sample. Restarting the
+                # daemon and replaying the same seed reproduces the failure.
+                if exc.code == 500 and b'token repeat limit reached' in exc.read(4096).lower():
+                    repeats += 1
+                    if retry == 2:
+                        return '', dict(done_reason='repeat_limit', repeat_aborts=repeats,
+                                        effective_seed=seed + repeats - 1)
+                    continue
+                if 400 <= exc.code < 500 and exc.code not in (408,429):
+                    raise
             if retry == 2:
                 raise
             sleep(5)
