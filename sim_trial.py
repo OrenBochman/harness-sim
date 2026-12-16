@@ -12,11 +12,14 @@ from urllib.error import URLError
 import zlib
 
 import parser_trial as trial
+from parser_preflight import apply_runtime, fix_joins
 from trial_control import blocks, Controller, Q4, Q9
 
 MODELS = (trial.MODEL, 'gemma4:e4b')
-MODEL_SETS = {'qwen':MODELS[:1], 'gemma':MODELS[1:], 'both':MODELS,
-              Q4:(Q4,), Q9:(Q9,), 'qwen35':(Q4, Q9), 'all':(MODELS[0], Q4, Q9, MODELS[1])}
+ORNITH = 'robit/ornith:9b'
+MODEL_SETS = {ORNITH:(ORNITH,), 'ornith':(ORNITH,), 'four':(MODELS[0], Q4, Q9, MODELS[1]),
+              'qwen':MODELS[:1], 'gemma':MODELS[1:], 'both':MODELS,
+              Q4:(Q4,), Q9:(Q9,), 'qwen35':(Q4, Q9), 'all':(MODELS[0], Q4, Q9, MODELS[1], ORNITH)}
 POLICIES = (
     ('explore', 0.9, 'Invent a new strategy. Avoid past failures.'),
     ('refine', 0.35, 'Improve the best candidate using its scores.'),
@@ -138,7 +141,7 @@ def generate(model, text, seed, temp, limit=560):
     for retry in range(3):
         try:
             return trial.request(text, seed, temp, model=model, limit=limit,
-                                 think=False if model.startswith(('gemma4', 'qwen3.5')) else None)
+                                 think=False if model.startswith(('gemma4', 'qwen3.5', ORNITH)) else None)
         except (URLError, TimeoutError, ConnectionError):
             if retry == 2:
                 raise
@@ -161,6 +164,7 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
         folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     (folder/'initial.txt').write_text(base)
     history, seen = [], set()
+    winner = None
     controls = {}
     for model in models:
         budget = limit or (1024 if mode != 'full' and model.startswith('gemma4') else 560)
@@ -178,14 +182,23 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
                 policy, arm = controller.plan(history)
                 budget = controller.budget
                 mode = controller.mode
-                text = prompt(base, history, policy, mode)
-                if controller.instruction:
+                optimizing = (adaptive and winner is not None and mode != 'none'
+                              and '\nCandidate #' in one_message([winner], 'optimize'))
+                if optimizing:
+                    policy = ('optimize', 0.2, 'This candidate already passes every test. '
+                              'Preserve its selectors, boundaries and ordering. '
+                              'Only simplify or speed up equivalent code.')
+                    mode = 'one'
+                    text = prompt(base, [winner], policy, mode)
+                else:
+                    text = prompt(base, history, policy, mode)
+                if controller.instruction and not optimizing:
                     text += '\n' + controller.instruction
                 current = len(history)+1
                 switched = bool(history and history[-1]['model'] != model)
                 parent = re.search(r'\nCandidate #(\d+):', text)
                 event('plan', parent=int(parent[1]) if parent else None, policy=policy[0], memory=mode, limit=budget,
-                      instruction=controller.instruction, prompt=f'{current}.prompt.txt',
+                      instruction=policy[2] if optimizing else controller.instruction, prompt=f'{current}.prompt.txt',
                       block=block.number, switched=switched)
                 stem = folder / str(current)
                 stem.with_suffix('.prompt.txt').write_text(text)
@@ -195,11 +208,18 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
                 start = monotonic()
                 answer, usage = generate(model, text, seed, policy[1], budget)
                 code, idea = candidate(answer)
+                original = code
+                code, fixes = fix_joins(code) if adaptive else (code, [])
+                if fixes:
+                    stem.with_suffix('.original.txt').write_text(original)
+                    emit(f'Preflight · corrected nested join on lines {fixes}')
                 key = fingerprint(code)
+                evaluation_start = monotonic()
                 if usage.get('done_reason') == 'length' and answer.count('```') % 2:
                     rows = 'truncated output'
                 else:
                     rows = trial.execute(code, html)
+                evaluation_seconds = round(monotonic() - evaluation_start, 5)
                 result = evaluate(rows, expected, len(pages), reference, code, key in seen)
                 record = dict(id=len(history)+1, model=model, attempt=attempt, policy=policy[0],
                               seed=seed, temperature=policy[1], output_limit=budget, memory=mode,
@@ -212,7 +232,10 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
                               block=block.number, block_size=block.size, switched=switched,
                               load_seconds=round(load/1e9, 4) if load is not None else None,
                               novel_valid='error' not in result and key not in seen)
-                event('parser', candidate=f'{current}.code.txt', reward=result['reward'],
+                record.update(preflight_lines=fixes, evaluation_seconds=evaluation_seconds)
+                apply_runtime(record, history)
+                event('parser', preflight_lines=fixes, runtime_penalty=record['runtime_penalty'],
+                      candidate=f'{current}.code.txt', reward=result['reward'],
                       exact=result.get('exact_entries'), error=result.get('error'))
                 review = controller.review(record)
                 record['harness'] = review
@@ -225,9 +248,14 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
                 status = result.get('error') or f"exact={result['exact_entries']}/{len(expected)} rows={result['returned']}"
                 emit(f"[{current}/{len(models)*attempts}] {model} {status} reward={result['reward']:.3f} "
                      f"tokens={usage.get('prompt_eval_count')}+{usage.get('eval_count')} "
-                     f"stop={usage.get('done_reason')} {record['seconds']}s")
+                     f"cost={record['runtime_penalty']:.4f} stop={usage.get('done_reason')} {record['seconds']}s")
                 record['code'] = code
-                arm.append(record)
+                if record['passed'] and (winner is None or record['reward'] > winner['reward']):
+                    winner = record
+                    (folder/'winner.txt').write_text(code)
+                    emit(f"Best passing solution · #{current}")
+                if not optimizing:
+                    arm.append(record)
                 history.append(record)
                 seen.add(key)
                 block.used += 1

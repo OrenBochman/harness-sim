@@ -83,7 +83,10 @@ probe's scores.jsonl directly. The dashboard lists extraction trials only.
 ```
 
 Use qwen3.5:4b or qwen3.5:9b individually. The qwen35 group runs those two
-in that order. The all group adds Qwen 2.5 Coder 7B first and Gemma 4 E4B last.
+in that order. The four group adds Qwen 2.5 Coder 7B first and Gemma 4 E4B last.
+The all group appends robit/ornith:9b as the fifth model. Select it alone
+with --model ornith or --model robit/ornith:9b. Thinking is disabled for
+Ornith, Qwen 3.5 and Gemma 4 to reserve output space for the parser.
 The default both still selects the original pair. Install selected tags in
 Ollama first. The attempt count is per model. Each model retains its own
 bandit and harness settings across visits. Parser memory is shared within a run.
@@ -120,3 +123,32 @@ runnable ASTs on the first attempt after a switch with those immediately
 after a within-model policy change. A runnable submission may return no
 entries. These descriptive rates can reflect ordering, shared memory and
 changing policy. They do not establish a causal effect of switching.
+
+## Preflight, timing and passing solutions
+
+Adaptive runs inspect generated Python before the isolated worker runs.
+The preflight check fixes a specific list/string mismatch in a generator
+or list comprehension passed to a string literal's join method. For example,
+it changes `' '.join(t.get_text().split() for t in tags)` to
+`' '.join(' '.join(t.get_text().split()) for t in tags)`. Original submissions
+are kept as N.original.txt when changed. N.code.txt is the evaluated version.
+The scores and parser events include preflight_lines. This narrow fix cannot
+guarantee that the intended text was extracted. Use --fixed-harness for
+an unassisted control. Candidate code still runs only in the isolated worker.
+
+All SIM trials record raw_reward before the runtime penalty. Let t be the
+attempt duration less the Ollama load duration, and m the median t of
+prior attempts for this model in this run. The first attempt uses m = t.
+The reward is max(0, raw_reward - 0.01 × t / (t + m)). At typical speed
+this costs 0.005. A perfect extraction always outranks a partial one.
+The penalty influences policy selection and candidate ranking. Model
+budgets remain fixed. evaluation_seconds measures the worker call including
+startup, HTML parsing and serialization. It is not a parser-only benchmark.
+
+winner.txt holds the best passing candidate by adjusted score. Adaptive
+runs with memory switch to low-temperature simplification when the winning
+code fits in a single compact message. Regressions cannot replace the winner.
+Other attempts remain in the log. For generalization studies, separate
+whole books by layout family, learn patterns only on development books,
+freeze them before testing, and report exact matches and extra rows on
+unseen books separately. Never send book text or reference rows to a model.

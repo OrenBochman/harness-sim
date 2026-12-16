@@ -48,7 +48,7 @@ def snapshot(name='', number=''):
     prompt = read(folder/f'{current}.prompt.txt')
     notes = prompt.partition('long programs cost points.\n')[2]
     for prefix in ('Invent a new strategy.', 'Improve the best candidate', 'Diagnose the latest',
-                   'Find a simpler, more accurate'):
+                   'Find a simpler, more accurate', 'This candidate already passes'):
         notes = notes.split('\n'+prefix)[0]
     return dict(runs=[d.name for d in folders], name=folder.name, status=status, total=total,
                 meta=meta, rows=rows, current=current, notes=notes,

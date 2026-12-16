@@ -56,6 +56,8 @@ async function update(){
  const h=active?.harness;
  put('decision',h?('Block '+active.block+' · plan '+active.policy+(active.parent?' from #'+active.parent:'')+
  '\nParser · '+h.problem+' × '+h.streak+'\nHarness · '+h.action+
+ (active.preflight_lines?.length?'\nPreflight fixed lines '+active.preflight_lines.join(', '):'')+
+ (active.runtime_penalty!=null?'\nRuntime penalty '+active.runtime_penalty+' · evaluation '+active.evaluation_seconds+'s':'')+
  (h.outcome?'\nPrevious repair · reward Δ '+h.outcome.reward_delta:'')):'');
  for(const m of new Set(rows.map(r=>r.model))){
  const a=rows.filter(r=>r.model===m),sum=k=>a.reduce((v,r)=>v+(r[k]||0),0);
