@@ -37,11 +37,23 @@ class TestMeta(TestCase):
             execute.return_value = [[0,'Secret','Private']]
             with patch('sys.argv',args):
                 self.assertEqual(experiment.main(),0)
+            journal = Path(tmp)/'meta-latest/scores.jsonl'
+            original = json.loads(journal.read_text())
+            original.pop('credit_version')
+            original.pop('pair_baseline')
+            original['credit'] = 99
+            journal.write_text(json.dumps(original)+'\n')
             with patch('sys.argv',['experiment','meta','--resume','--no-web','--attempts','13']):
                 self.assertEqual(experiment.main(),0)
             root = Path(tmp)/'meta-latest'
             rows = list(records(root/'scores.jsonl'))
             self.assertEqual(len(rows),14)
+            self.assertEqual(rows[0]['credit'],99)
+            self.assertEqual(rows[1]['pair_baseline'],0)
+            state = json.loads((root/'progress.json').read_text())
+            self.assertEqual(state['rescored'],1)
+            self.assertLessEqual(state['retrieval_pairs']['best'][1],
+                                 state['retrieval_pairs']['best'][0])
             self.assertEqual(rows[0]['parent'],'archive/1')
             self.assertEqual(rows[1]['seed'],rows[0]['seed'])
             self.assertNotEqual(rows[1]['tested'],rows[0]['tested'])
@@ -80,3 +92,28 @@ class TestMeta(TestCase):
             self.assertEqual(expected,[(0,'A','B')])
             with self.assertRaises(ValueError):
                 meta.load_book(1,'changed')
+
+    def test_useful_novelty(self):
+        for reward, novel, bonus in [(0,True,0),(.25,True,.05),(.25,False,0),(1,True,.1)]:
+            record = dict(reward=reward, novel_valid=novel)
+            meta.assign_credit(record,.1)
+            self.assertAlmostEqual(record['novelty_credit'],bonus)
+            self.assertAlmostEqual(record['credit'],.5*max(0,reward-.1)+.4*reward+bonus)
+
+    def test_portfolio(self):
+        from meta_memory import request_from, Memory
+        from sim_portfolio import diverse, tokens, select
+        import random
+        self.assertEqual(request_from('# sim: bm25 a p h2',True),['bm25','a p h2'])
+        self.assertIsNone(request_from('# sim: bm25 keywords',True))
+        def candidate(index, text):
+            return dict(features=tokens(text), key=index, sequence=index, reward=.5, layout='X')
+        a,b,c = candidate(1,'p a'),candidate(2,'p a'),candidate(3,'table td')
+        self.assertEqual([item['key'] for item,_ in diverse([(a,1),(b,.9),(c,.8)])],[1,3])
+        self.assertEqual(select([a,b,c],'X','table',random.Random(42),{})[0]['key'],3)
+        memory = Memory(True)
+        record = dict(pair_end=False, layout='X', parent_key='hash', parent_score=0)
+        memory.observe(record)
+        self.assertFalse(memory.evidence)
+        memory.observe(dict(record,pair_end=True))
+        self.assertEqual(memory.evidence[('X','hash')],(0,1))

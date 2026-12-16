@@ -27,6 +27,18 @@ def save(path, value):
     tmp.replace(path)
 
 
+CREDIT_VERSION = 'useful-novelty-v2'
+
+
+def assign_credit(record, baseline):
+    """Use the same pre-pair best for both siblings, including on resume."""
+    reward = record['reward']
+    gain = max(0, reward - baseline)
+    bonus = .1 * sqrt(reward) if record['novel_valid'] else 0.
+    record.update(credit_version=CREDIT_VERSION, pair_baseline=baseline,
+                  novelty_credit=bonus, credit=.5 * gain + .4 * reward + bonus)
+
+
 def select_ucb(names, stats):
     total = sum(stats[n][0] for n in names)
     def index(name):
@@ -95,7 +107,8 @@ def load_book(n, identity):
 class Study:
     def __init__(self, folder, config, report):
         self.folder, self.config, self.report = folder, config, report
-        self.memory = Memory()
+        self.memory = Memory(config.get('portfolio',False))
+        self.methods = METHODS + (('portfolio',) if self.memory.portfolio else ())
         self.memory.import_runs(folder.parent, folder)
         self.models = config['models']
         self.controllers = {m: Controller(sim.POLICIES,'one',1024 if 'gemma' in m else 560,
@@ -114,9 +127,16 @@ class Study:
         self.suite = {}
         self.times = Counter()
         self.pulls = Counter()
+        self.rescored = 0
         for r in records(folder/'scores.jsonl'):
+            if r.get('credit_version') != CREDIT_VERSION:
+                self.rescored += 1
+                baseline = (self.last['pair_baseline'] if r['pair_end']
+                            else self.best.get(r['book'], 0))
+                assign_credit(r, baseline)
             self.controllers[r['model']].review(r)
             self.commit(r)
+        self.report(f'Credit {CREDIT_VERSION} · {self.rescored} earlier scores recalculated')
         self.report(f"Loaded {sum(map(len,self.memory.groups.values()))} SIM candidates · "
                     f"{len(config['sources'])} books · {self.turn} previous attempts")
 
@@ -158,10 +178,12 @@ class Study:
         self.seen.add((n,r['sha256']))
         self.recent = (self.recent+[r])[-250:]
         self.last = r
+        self.memory.observe(r)
         self.memory.add(self.folder,r,r['layout'],read(self.folder/f'book-{n}.txt'))
 
     def summary(self):
-        return dict(attempts=self.turn, solved=len(self.winners), books=len(self.config['sources']),
+        return dict(credit_version=CREDIT_VERSION, rescored=self.rescored,
+                    attempts=self.turn, solved=len(self.winners), books=len(self.config['sources']),
                     winners=self.winners, best=self.best, model_seconds=self.times, pulls=self.pulls, skipped=sorted(self.bad),
                     pairs=self.pairs, test_wins=self.pair_wins,
                     mean_test_delta=round(self.delta/max(1,self.pairs),5),
@@ -200,7 +222,7 @@ class Study:
             except Exception as exc:
                 self.report(f'Book {n} unavailable ({type(exc).__name__}) · skipping')
                 self.bad.add(n)
-        strategy = select_ucb(METHODS,self.retrieval)
+        strategy = select_ucb(self.methods,self.retrieval)
         method, query = self.requests.get(n,['bm25','']) if strategy=='agent' else (strategy,'')
         rng = random.Random(42+self.turn)
         parent = self.memory.select(method,self.layout,self.base[len(trial.TASK):]+' '+query,rng)
@@ -222,6 +244,7 @@ class Study:
         ctrl = self.controllers[model]
         plan = dict(start=self.turn+1,book=n,model=model,block=self.block+int(new_block),
                     strategy=strategy,method=method,origin=origin,notes=notes,checks=checks,
+                    parent_key=parent['key'] if parent else None,lane=self.memory.lane,
                     replay_pass=replay_pass,parent_score=parent_score,seed=42+self.turn,tests_first=bool(rng.getrandbits(1)),
                     instruction=ctrl.instruction,limit=ctrl.budget,baseline=self.best.get(n,0))
         save(self.folder/'pair.json',plan)
@@ -247,6 +270,8 @@ class Study:
                 'in a comment: # sim: best OR # sim: weighted OR # sim: bm25 keywords. '
                 'Optionally design the next regression suite with a line like '
                 '# checks: missing extra duplicates whitespace_only wrong_text order_ok first_ok last_ok')
+        if self.memory.portfolio:
+            text = text.replace('bm25 keywords', 'bm25 followed by two observed HTML tags')
         stem = self.folder/str(i)
         stem.with_suffix('.prompt.txt').write_text(text)
         stem.with_suffix('.notes.txt').write_text(note)
@@ -275,9 +300,10 @@ class Study:
             result['reward'] = max(0,result['reward']-.08)
         record = dict(quality=trial.reward(result), **result,**usage,id=i,book=n,model=model,attempt=i,policy=label,
                       strategy=p['strategy'],method=p['method'],parent=p['origin'],seed=seed,
+                      parent_key=p.get('parent_key'),lane=p.get('lane'),
                       replay_pass=p['replay_pass'],parent_score=p['parent_score'],tested=tested,checks=checks,
                       requested_checks=requested_checks(raw),
-                      block=p['block'],layout=self.layout,idea=idea,sha256=key,request=request_from(raw),
+                      block=p['block'],layout=self.layout,idea=idea,sha256=key,request=request_from(raw,self.memory.portfolio),
                       evaluation_seconds=elapsed,preflight_lines=fixes,output_limit=p['limit'],
                       switched=bool(self.last and model!=self.last['model']),
                       load_seconds=(usage.get('load_duration') or 0)/1e9,
@@ -285,8 +311,7 @@ class Study:
                       novel_valid=not duplicate and 'error' not in result)
         sim.apply_runtime(record,self.recent)
         record['harness'] = self.controllers[model].review(record)
-        gain = max(0,record['reward']-p['baseline'])
-        record['credit'] = .5*gain+.4*record['reward']+.1*record['novel_valid']
+        assign_credit(record, p['baseline'])
         record['test_delta'] = None
         if second and p['checks']:
             record['test_delta'] = round((record['quality']-self.last['quality'])*(1 if tested else -1),6)
@@ -327,7 +352,7 @@ def run(args, monitor):
             ids = source_ids(args.books)
             if not ids:
                 raise ValueError('No saved references')
-            config = dict(meta=True,models=sim.MODEL_SETS[args.model],sources=ids,
+            config = dict(meta=True,portfolio=args.portfolio,models=sim.MODEL_SETS[args.model],sources=ids,
                           seconds=args.block_seconds,mode='continuous')
         config['pid'] = os.getpid()
         save(folder/'run.json',config)
@@ -345,8 +370,12 @@ def run(args, monitor):
                     (folder/'scores.jsonl').open('a+',buffering=1) as log, \
                     (folder/'sim.jsonl').open('a',buffering=1) as events:
                 if log.tell():
-                    log.write('\n')
+                    log.seek(log.tell()-1)
+                    if log.read(1) != '\n':
+                        log.write('\n')
+                    log.seek(0,2)
                 study = Study(folder,config,report)
+                save(folder/'progress.json',study.summary())
                 goal = study.turn+args.attempts if args.attempts else None
                 failures = 0
                 while not (folder/'STOP').exists() and (goal is None or study.turn < goal):

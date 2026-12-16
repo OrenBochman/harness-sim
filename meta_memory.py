@@ -12,12 +12,12 @@ def terms(text):
     return Counter(re.findall(r'[a-z][a-z_]+|h[1-6]', re.sub(r'\.c\d+', '', text.lower())))
 
 
-def bm25(query, documents):
+def bm25(query, documents, tokenizer=terms):
     freq = Counter(word for doc in documents for word in doc)
     n = len(documents)
     mean = sum(d.total() for d in documents) / max(1, n) or 1
     return [sum(math.log1p((n-freq[w]+.5)/(freq[w]+.5)) * doc[w]*2.2 /
-                (doc[w]+1.2*(.25+.75*doc.total()/mean)) for w in terms(query) if w in doc)
+                (doc[w]+1.2*(.25+.75*doc.total()/mean)) for w in tokenizer(query) if w in doc)
             for doc in documents]
 
 
@@ -41,8 +41,18 @@ def records(path):
 
 
 class Memory:
-    def __init__(self):
+    def __init__(self, portfolio=False):
         self.groups = {}
+        self.portfolio = portfolio
+        self.sequence = 0
+        self.evidence = {}
+        self.lane = None
+
+    def observe(self, row):
+        if self.portfolio and row.get('parent_key') and row['pair_end']:
+            key = row['layout'],row['parent_key']
+            wins, tries = self.evidence.get(key, (0,0))
+            self.evidence[key] = wins + int(row['parent_score'] > 0), tries + 1
 
     def add(self, folder, row, layout, diagnostics):
         if row.get('error') or not row.get('returned') or not row.get('reward'):
@@ -66,6 +76,11 @@ class Memory:
         group[key] = dict(code=code, compact=compact, reward=row['reward'], layout=layout,
                           origin=f'{folder.name}/{index}', key=key, passed=row.get('passed', False),
                           tokens=terms(diagnostics+' '+compact+' '+row.get('idea','')))
+        if self.portfolio:
+            from sim_portfolio import tokens
+            self.sequence += 1
+            structure = diagnostics.partition('Common elements:')[2] or diagnostics
+            group[key].update(sequence=self.sequence, features=tokens(structure+' '+compact))
         if len(group) > 16:
             del group[min(group, key=lambda k:group[k]['reward'])]
 
@@ -77,16 +92,22 @@ class Memory:
                 continue
             base = read(folder/'initial.txt')
             for r in records(folder/'scores.jsonl'):
+                self.observe(r)
                 if r.get('layout'):
                     base = read(folder/f"book-{int(r['book'])}.txt")
                 if base:
                     self.add(folder, r, signature(base), base)
 
     def select(self, method, layout, query, rng):
+        self.lane = None
         pool = [r for g in self.groups.values() for r in g.values()
                 if len(r['compact']) <= 1900]
         if not pool or method == 'none':
             return None
+        if method == 'portfolio' and self.portfolio:
+            from sim_portfolio import select
+            parent,self.lane = select(pool,layout,query,rng,self.evidence)
+            return parent
         same = [r for r in pool if r['layout'] == layout]
         if method == 'best':
             return max(same or pool, key=lambda r:r['reward'])
@@ -101,6 +122,15 @@ def signature(base):
     return sha256(base.encode()).hexdigest()
 
 
-def request_from(code):
+def request_from(code, portfolio=False):
     match = re.search(r'^# sim: (best|weighted|bm25)\b([^\n]{0,80})', code, re.M|re.I)
-    return [match[1].lower(), ' '.join(terms(match[2]))] if match else None
+    if not match:
+        return None
+    if portfolio and match[1].lower() == 'bm25':
+        from sim_portfolio import tokens
+        words = tokens(match[2])
+        words.pop('keywords', None)
+        if not words:
+            return None
+        return ['bm25', ' '.join(words)]
+    return [match[1].lower(), ' '.join(terms(match[2]))]

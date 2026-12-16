@@ -86,6 +86,8 @@ def main():
     meta.add_argument('--model', choices=sim.MODEL_SETS, default='all')
     meta.add_argument('--block-seconds', type=int, default=90)
     meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
+    meta.add_argument('--portfolio', action='store_true',
+                      help='New study only: add a diverse SIM retrieval arm')
     meta.add_argument('--resume', action='store_true')
     meta.add_argument('--no-web', action='store_true')
     for cmd in (run, watch, meta):
@@ -104,6 +106,8 @@ def main():
         cli.error('Invalid port')
     if args.action == 'meta':
         import meta_trial
+        if args.resume and args.portfolio:
+            cli.error('Resume preserves the original arms. Use --portfolio for a new study.')
         if args.attempts < 0 or args.block_seconds <= 0:
             cli.error('Invalid meta budget')
         try:
