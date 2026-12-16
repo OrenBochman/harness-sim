@@ -331,3 +331,17 @@ class TestLexicon(unittest.TestCase):
                     '<p>Item 13</p><p>Text</p>', '<p><a href="#">Item 13</a></p>'):
             with ZipFile(self.book('bad', toc, *pages[:-1], bad)) as z:
                 self.assertEqual(toc_chapters(list(lex.chapters(z, keep_links=True))), [])
+
+    def test_reference_queue(self):
+        from lexicon_refs import scan
+        path = self.book('refs', '<dl><dt>One</dt><dd>See Two. See also Three. '
+                         'See Unknown. (Smith, 2001) [4]</dd>'
+                         '<dt>Two</dt><dd>First</dd><dt>Two</dt><dd>Second</dd>'
+                         '<dt>Three</dt><dd>Third</dd></dl>')
+        lex.ingest(path, self.wiki)
+        self.assertEqual(scan(self.wiki), {'see': 2, 'see_also': 1, 'citation': 2})
+        rows = lex.pq.read_table(self.wiki / 'references.parquet').to_pylist()
+        self.assertEqual([r['status'] for r in rows],
+                         ['ambiguous', 'unique', 'unresolved', 'unverified', 'unverified'])
+        self.assertEqual(len(rows[0]['target_ids']), 2)
+        self.assertEqual(len(list(lex.lookup(self.wiki, 'two'))), 2)

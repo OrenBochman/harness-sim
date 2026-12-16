@@ -258,3 +258,17 @@ chapter, in order. It takes the remaining nonempty paragraphs as the
 definition. This exact sequence check takes precedence over generic styling
 on the contents page. Non-paragraph material inside entries is outside
 this adapter's scope.
+
+## Optional reference candidates
+
+Run `.venv/bin/python lexicon.py references` after importing or correcting
+books. This builds a separate local `data/wiki/references.parquet` from
+the current definitions across all stored sources. Rerunning replaces the
+candidate file. It does not alter entries or fetch external sources.
+
+English See and See also phrases are matched to whole normalized headwords
+across books, excluding the originating page. Each result retains the source
+page ID, character offsets (end exclusive), phrase, candidate IDs and status.
+Unique means one matching page, not a verified link. Simple parenthesized
+author-year and numeric bracket citations are flagged as unverified.
+Expect false positives, missed formats and unresolved lists of terms.

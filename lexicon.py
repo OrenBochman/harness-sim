@@ -356,6 +356,7 @@ def main():
     selection.add_argument('--book', type=int, help='Rebuild a single 1-based inbox number')
     selection.add_argument('--first-linked', action='store_true',
                             help='Only the first EPUB, using its linked paragraph index')
+    commands.add_parser('references', help='Build local cross-reference and citation candidates')
     commands.add_parser('layout')
     commands.add_parser('stats', help='Measure existing Parquet files without opening EPUBs')
     commands.add_parser('lookup').add_argument('word')
@@ -363,6 +364,12 @@ def main():
     wiki = DATA / 'wiki'
     if DATA.is_symlink() or wiki.is_symlink():
         cli.error('Refusing symlinked storage')
+    if args.action == 'references':
+        from lexicon_refs import scan
+        counts = scan(wiki)
+        print(f"Candidates: {counts['see']} see, {counts['see_also']} see also, "
+              f"{counts['citation']} citations")
+        return 0
     if args.action == 'stats':
         return show_stats(wiki)
     if args.action == 'lookup':
