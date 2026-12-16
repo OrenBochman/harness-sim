@@ -150,9 +150,11 @@ def score(rows, expected, page_count):
                 passed=list(map(tuple,rows))==expected)
 
 
-def request(prompt, seed=42, temperature=0.2):
-    body = dict(model=MODEL, prompt=prompt, stream=False, keep_alive='15m',
-                options=dict(temperature=temperature,seed=seed,num_ctx=4096,num_predict=900))
+def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=None):
+    body = dict(model=model, prompt=prompt, stream=False, keep_alive='15m',
+                options=dict(temperature=temperature,seed=seed,num_ctx=4096,num_predict=limit))
+    if think is not None:
+        body["think"] = think
     req = Request('http://127.0.0.1:11434/api/generate', json.dumps(body).encode(),
                   {'Content-Type':'application/json'})
     with build_opener(ProxyHandler({})).open(req,timeout=600) as response:
@@ -260,24 +262,29 @@ def main():
     cli.add_argument('--output',type=Path,required=True)
     cli.add_argument('--bandit', action='store_true', help='Explore Qwen strategies with UCB1')
     args = cli.parse_args()
+    pages, expected = load_trial(args.book)
+    run(pages,expected,args.output,bandit=args.bandit)
+
+
+def load_trial(number):
     test = execute("def extract(pages): return [(0, 'a', pages[0].get_text())]",['<body>b</body>'])
     if test != [[0,'a','b']]:
-        cli.error('Isolated runner self-test failed')
+        raise ValueError('Isolated runner self-test failed')
     books = sorted((DATA/'ingest').glob('*.[eE][pP][uU][bB]'))
-    if not 1 <= args.book <= len(books):
-        cli.error('Invalid source number')
-    path = books[args.book-1]
+    if not 1 <= number <= len(books):
+        raise ValueError('Invalid source number')
+    path = books[number-1]
     reference = DATA/'wiki'/digest(path)/'entries.parquet'
     if reference.is_symlink() or reference.parent.is_symlink():
-        cli.error('Invalid reference')
+        raise ValueError('Invalid reference')
     with ZipFile(path) as book:
         docs = list(chapters(book,keep_links=True))
     indices = {name:i for i,(name,_) in enumerate(docs)}
     table = pq.ParquetFile(reference).read(columns=['member','headword','definition'])
     expected = [(indices[r['member']],r['headword'],r['definition']) for r in table.to_pylist()]
     if not expected:
-        cli.error('Empty reference')
-    run([b for _,b in docs],expected,args.output,bandit=args.bandit)
+        raise ValueError('Empty reference')
+    return [b for _,b in docs], expected
 
 
 if __name__ == '__main__':

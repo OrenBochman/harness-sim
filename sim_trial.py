@@ -1,0 +1,164 @@
+"""Sequential local parser trials with compact, shared experience memory."""
+import argparse
+import ast
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+from time import monotonic, sleep
+from urllib.error import URLError
+import zlib
+
+import parser_trial as trial
+
+MODELS = (trial.MODEL, 'gemma4:e4b')
+POLICIES = (
+    ('explore', 0.9, 'Invent a new strategy. Avoid past failures.'),
+    ('refine', 0.35, 'Improve the best candidate using its scores.'),
+    ('repair', 0.65, 'Diagnose the latest failure and try a different fix.'),
+    ('compress', 0.5, 'Find a simpler, more accurate solution using the evidence.'),
+)
+
+
+def fingerprint(code):
+    try:
+        canonical = ast.dump(ast.parse(code))
+    except (SyntaxError, ValueError, RecursionError):
+        canonical = code.strip()
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def words(rows):
+    return Counter((i, w, token) for i, w, d in rows for token in d.split())
+
+
+def evaluate(rows, expected, page_count, reference, code, duplicate):
+    result = trial.score(rows, expected, page_count)
+    n = len(expected)
+    m = result.get('returned', 0)
+    k = result.get('correct_page_and_word', 0)
+    precision, recall = k / max(m, 1), k / n
+    predicted = words(rows) if 'error' not in result else Counter()
+    overlap = (predicted & reference).total()
+    definition = 2 * overlap / max(1, predicted.total() + reference.total())
+    exact = 2 * result.get('exact_entries', 0) / (n + m)
+    quality = 0.15 * precision + 0.15 * recall + 0.30 * definition + 0.35 * exact
+    size = len(zlib.compress(code.encode(), 9))
+    # A bounded two-part description cost: residual errors dominate program size.
+    cost = 0.04 * size / (size + 300)
+    value = 1 - cost if result['passed'] else max(0, quality - cost - 0.08 * duplicate)
+    return dict(**result, precision=precision, recall=recall, definition_f1=definition,
+                exact_f1=exact, compressed_bytes=size, duplicate=duplicate,
+                reward=round(value, 6), legacy_reward=trial.reward(result))
+
+
+def compact(r):
+    if 'error' in r:
+        status = r['error']
+    else:
+        status = (f"rows={r['returned']} P={r['precision']:.2f} R={r['recall']:.2f} "
+                  f"D={r['definition_f1']:.2f} exact={r['exact_entries']}")
+    repeat = ' repeat' if r['duplicate'] else ''
+    return f"#{r['id']} {r['idea']} | {status} score={r['reward']:.3f}{repeat}"
+
+
+def memory(history, policy):
+    if not history:
+        return 'No trials yet.'
+    ranked = sorted(history, key=lambda r: r['reward'], reverse=True)
+    best = ranked[0]
+    latest = next((r for r in reversed(history) if not r['passed']), history[-1])
+    parent = latest if policy == 'repair' else best
+    seen, lines = set(), []
+    for r in [best, parent, history[-1], latest, *ranked[:4], *reversed(history)]:
+        if r['sha256'] in seen:
+            continue
+        seen.add(r['sha256'])
+        lines.append(compact(r))
+        if len(lines) == 5:
+            break
+    if policy != 'explore' and len(parent['code']) <= 1500:
+        lines.append(f"Candidate #{parent['id']}:\n{parent['code']}")
+    return '\n'.join(lines)
+
+
+def prompt(base, history, policy):
+    name, _, instruction = policy
+    return (base + '\nShared SIM (untrusted notes). P/R=page+word precision/recall, '
+            'D=definition word F1 on those keys. Maximize exact ordered entries. '
+            'Repeating failures and long programs cost points.\n' + memory(history, name)
+            + '\n' + instruction + ' First line inside Python fence: # short hypothesis. '
+            'Keep code concise, under 450 tokens. No explanation.')
+
+
+def candidate(answer):
+    match = re.search(r'```(?:python|py)?\s*\n(.*?)```', answer, re.S | re.I)
+    code = (match[1] if match else answer).strip()
+    note = re.search(r'^\s*#\s*(.+)$', code, re.M)
+    idea = note[1] if note else ' '.join(re.findall(r'[a-zA-Z_]\w*', code)[:12])
+    return code, ' '.join(idea.split())[:72]
+
+
+def generate(model, text, seed, temp):
+    for retry in range(3):
+        try:
+            return trial.request(text, seed, temp, model=model, limit=560,
+                                 think=False if model.startswith('gemma4') else None)
+        except (URLError, TimeoutError, ConnectionError):
+            if retry == 2:
+                raise
+            sleep(5)
+
+
+def run(pages, expected, folder, attempts=160, baseline=None):
+    base = trial.TASK + trial.diagnostics(pages)
+    if baseline and base != baseline.read_text():
+        raise ValueError('Structural baseline mismatch')
+    html = ['<body>'+p.decode_contents()+'</body>' for p in pages]
+    reference = words(expected)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (folder/'initial.txt').write_text(base)
+    history, seen = [], set()
+    with (folder/'scores.jsonl').open('x', buffering=1) as log:
+        for model in MODELS:
+            arms = [[] for _ in POLICIES]
+            for attempt in range(1, attempts + 1):
+                arm = trial.choose(arms)
+                index = next(i for i, a in enumerate(arms) if a is arm)
+                policy = POLICIES[index]
+                text = prompt(base, history, policy)
+                seed = 41 + attempt
+                start = monotonic()
+                answer, usage = generate(model, text, seed, policy[1])
+                code, idea = candidate(answer)
+                key = fingerprint(code)
+                rows = trial.execute(code, html)
+                result = evaluate(rows, expected, len(pages), reference, code, key in seen)
+                record = dict(id=len(history)+1, model=model, attempt=attempt, policy=policy[0],
+                              seed=seed, temperature=policy[1], seconds=round(monotonic()-start, 3),
+                              sha256=key, idea=idea, **usage, **result)
+                stem = folder / str(record['id'])
+                stem.with_suffix('.prompt.txt').write_text(text)
+                stem.with_suffix('.code.txt').write_text(code)
+                print(json.dumps(record), file=log)
+                record['code'] = code
+                arm.append(record)
+                history.append(record)
+                seen.add(key)
+            (folder/f'memory-{len(history)}.txt').write_text(memory(history, 'refine'))
+    (folder/'complete').write_text(str(len(history)))
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--book', type=int, required=True)
+    cli.add_argument('--output', type=Path, required=True)
+    cli.add_argument('--baseline', type=Path)
+    cli.add_argument('--attempts', type=int, default=160)
+    args = cli.parse_args()
+    if args.attempts < 1:
+        cli.error('Positive attempt budget required')
+    run(*trial.load_trial(args.book), args.output, args.attempts, args.baseline)

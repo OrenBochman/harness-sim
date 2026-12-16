@@ -323,3 +323,41 @@ recorded separately. Seeds start at 42 and increase each attempt.
 Temperature starts at 0.85, then uses 0.9 for zero-score histories or
 0.45 once the arm has earned partial credit. Logs include prompts, parent
 attempts, scores and code hashes ignoring blank and comment-only lines.
+
+### Shared SIM experiment
+
+```sh
+.venv/bin/python sim_trial.py --book 14 --output data/trials/sim-01 \
+  --baseline data/trials/bandit-01/initial.txt
+.venv/bin/python compare_sim.py data/trials/sim-01 data/trials/bandit-01
+```
+
+The optional baseline checks for the same task and anonymous diagnostics.
+Install both Ollama models first. Qwen 2.5 Coder 7B runs for 160 attempts,
+then Gemma 4 E4B runs for 160 with Qwen's memory. Use --attempts to set
+the budget per model. The script intentionally continues after success.
+Each model starts fresh UCB1 statistics over four policies (explore,
+refine, repair and compress). History and duplicate detection span both
+models. The second model has an information advantage. This tests
+sequential transfer, not a controlled model ranking.
+
+This SIM-style memory stores code, short model hypotheses and measured
+outcomes locally. Retrieval includes at most five distinct summaries
+and one program up to 1,500 characters. Explore omits the program.
+Each call has a 4,096-token context and a 560-token generation cap.
+No agent edits prompts in flight. No model weights change.
+
+Partial credit uses 15% each for page/headword precision and recall,
+30% for multiset word F1 keyed by page and headword, and 35% for exact
+entry F1. A complete ordered match starts at 1. Repeating a failed
+program (same Python AST) costs 0.08. A short-code preference inspired
+by minimum description length costs 0.04 times B/(B+300), where B is
+the compressed UTF-8 source size in bytes. This is a proxy, not formal
+MDL. Scores floor at zero. A perfect result always outranks partial ones.
+Logs also retain the earlier reward for comparison. Test feedback is
+in-sample and does not establish generalization to another EPUB.
+
+Use a fresh private output directory. The complete marker appears only
+after both runs. Prompts and source are untrusted text. Do not execute
+them outside the isolated worker. Only aggregate statistics go to stdout
+from the comparison script.
