@@ -1,5 +1,7 @@
 """Read-only loopback monitor. Never serve files from the runs directory."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import fcntl
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -28,6 +30,75 @@ def tail(path, limit):
             chunk = stream.read(pos-start) + chunk
             pos = start
     return chunk.decode(errors='replace').splitlines()[-limit:]
+
+
+def records(path):
+    if path.is_symlink() or not path.is_file():
+        return
+    with path.open() as stream:
+        for line in stream:
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue  # An append may still be in progress.
+
+
+@lru_cache(maxsize=4096)
+def pool_size(folder, number):
+    try:
+        draws = json.loads(read(folder/f'{number}.draws.json'))
+        return sum('rejected' not in d for d in draws)
+    except (ValueError, TypeError):
+        return None
+
+
+@lru_cache(maxsize=2)
+def research(folder, version):
+    """Compact history for the adaptive panels. Refresh after a committed score."""
+    fields = ('id book model mutation helper seconds prompt_eval_count eval_count '
+              'improvement passed reject_stage ast_key card_id review cause quality '
+              'precision recall definition_f1 exact_f1 exact_entries expected').split()
+    history, metrics = [], {}
+    for r in records(folder/'scores.jsonl'):
+        if not r.get('helper'):
+            continue
+        item = {k:r[k] for k in fields if k in r}
+        metrics[r['id']] = item
+        if r.get('learning'):
+            item['ast_key'] = bool(item.get('ast_key'))
+            if r['mutation'] == 'diverse':
+                item['pool'] = pool_size(folder,r['id'])
+            history.append(item)
+    return history, metrics
+
+
+def analytics(folder, progress):
+    version = (folder/'scores.jsonl').stat().st_mtime_ns
+    history, metrics = research(folder, version)
+    baselines = {r['book']:r for r in records(folder/'baselines.jsonl')}
+    best = {}
+    for n, ref in progress['learning']['incumbents'].items():
+        source = metrics.get(ref['id']) if ref['id'] else baselines.get(int(n))
+        if source:
+            best[n] = {k:source.get(k) for k in ('precision','recall','definition_f1',
+                                                'exact_f1','exact_entries','expected')}
+    transfers = [{k:r[k] for k in ('source','book','passed')}
+                 for r in records(folder/'transfers.jsonl')]
+    chart = read(folder/'hypotheses.md').partition('```mermaid')[2].partition('```')[0].strip()
+    return dict(history=history, best=best, transfers=transfers, chart=chart)
+
+
+def active_study(folder):
+    # The operator and a standalone viewer may run in separate PID namespaces.
+    lock = ROOT/'.meta.lock'
+    if lock.is_symlink() or not lock.is_file() or (ROOT/'meta-latest').resolve() != folder.resolve():
+        return False
+    with lock.open('rb') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
 
 
 def snapshot(name='', number=''):
@@ -61,7 +132,10 @@ def snapshot(name='', number=''):
             try:
                 os.kill(meta['pid'], 0)
             except ProcessLookupError:
-                status = 'Interrupted'
+                if not (meta.get('meta') and active_study(folder)):
+                    status = 'Interrupted'
+            except PermissionError:
+                pass  # The process exists but belongs to another user.
     current = min(total, len(rows)+int(status=='Running'))
     if meta.get('meta') and status=='Running':
         current = total+1
@@ -74,7 +148,8 @@ def snapshot(name='', number=''):
         notes = notes.split('\n'+prefix)[0]
     if meta.get('meta'):
         notes = read(folder/f'{current}.notes.txt')
-    return dict(progress=progress,runs=[d.name for d in folders], name=folder.name, status=status, total=total,
+    extra = analytics(folder,progress) if progress.get('learning',{}).get('attempts') else {}
+    return dict(analytics=extra,progress=progress,runs=[d.name for d in folders], name=folder.name, status=status, total=total,
                 meta=meta, rows=rows, current=current, notes=notes,
                 log=tail(folder/'run.log',8))
 

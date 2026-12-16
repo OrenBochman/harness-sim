@@ -240,3 +240,33 @@ Recovery tries a noninteractive user or system restart of ollama.service on a
 second consecutive connection or server failure. It requires existing systemd
 permissions, can interrupt other Ollama clients, and has a ten-minute cooldown
 within a process. Four consecutive retryable failures pause the study.
+
+## Reading the adaptive dashboard
+
+Refresh the monitor tab to load HTML changes. To load a newer dashboard
+backend alongside an existing study, use a separate terminal in the repository.
+
+```sh
+./experiment watch --port 8766 --open
+```
+
+This read-only viewer follows the existing scores. Closing the viewer with
+Ctrl-C leaves the study running. Use the URL printed by the viewer if the
+requested port was already in use.
+
+- **Rankings** compare models and mutation strategies over all adaptive
+  attempts or the most recent 20, 50, 100 or 500. The older summary and
+  individual attempt table retain their 500-submission limit. Gain measures
+  raw improvement over the incumbent. The SIM column attributes delayed
+  learning targets to retrieved cards. Strategy assignment depends on prior
+  failures, so the rankings are observational.
+- **Book heatmap** uses the current incumbent for each book across all
+  attempts. Click a book to see its outgoing reviews. An exact match count
+  can include every reference row even when surplus rows prevent a pass.
+- **Fishbone** groups unsuccessful edits by the primary symptom. Expand
+  Mermaid source for the chart from hypotheses.md and helper outcomes for
+  the smoothed improvement probabilities.
+- **Outgoing SIM reviews** show the review fields recorded in scores.jsonl
+  after gains and every fourth stall. Select an attempt to inspect its incoming
+  memory. A review without a parsed request is marked explicitly. The feed
+  is independent of the ranking window.

@@ -16,13 +16,55 @@ th{position:sticky;top:0;background:#182123}#history tr{cursor:pointer}#history 
 pre{font:13px/1.6 monospace;color:#c1d5d3;white-space:pre-wrap;overflow-wrap:anywhere;max-height:410px;overflow:auto}
 .scroll{overflow:auto;max-height:440px}.warn{color:#ffba86}#models{margin-top:8px}
 @media(max-width:850px){.grid{grid-template-columns:1fr}body{padding:12px}}
+#adaptive section{margin-top:16px}#adaptive .grid{margin-top:0;grid-template-columns:1fr 1fr}
+#adaptive .board{margin:14px 0}#adaptive h2{margin:3px 0 10px}
+button,select,summary{cursor:pointer}summary{color:#8ed9c0;font-size:13px;margin-top:14px}
+details p,article{font-size:13px;line-height:1.55;color:#c1d5d3}
+.board td:first-child,.board th:first-child{position:sticky;left:0;background:#182123;z-index:1}
+.board th:first-child{z-index:2}.ranked{color:#88ecc8;font-weight:650;background:#213637}
+.board tr:hover td{outline:1px solid #45605b}#heatBox{max-height:540px}
+#heat td{padding:6px 9px}#heat button,article button{padding:4px 8px;color:#8ce6c7}
+.scale{display:inline-block;height:9px;width:88px;background:linear-gradient(to right,#733e34,#544f34,#126354)}
+#bones svg{display:block;min-width:455px;width:100%}#bones{max-height:380px}
+article{border-top:1px solid #344849;padding:12px 0;overflow-wrap:anywhere}
+article div{margin:5px 0}article strong{color:#f3cc91}#feed{max-height:460px;margin-top:10px}
+@media(max-width:950px){#adaptive .grid{grid-template-columns:1fr}section{padding:12px}}
+nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-margin-top:85px}
 </style>
 <header><h1><b>SIM</b> / Experiment monitor</h1><select id="runs" aria-label="Run"></select></header>
 <section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small></div>
 <progress id="bar" value="0" max="1"></progress>
-<div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></section>
+<details id="overview" open><summary>Model summary · all phases in recent history</summary><div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></details></section>
 <section id="study" hidden style="margin-top:16px"><h2>Harness study</h2>
-<div id="coverage"></div><pre id="effect"></pre><small id="methods"></small></section>
+<div class="line"><div id="coverage"></div><nav id="jump" hidden><a href="#adaptive">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
+<div id="adaptive" hidden>
+<section>
+ <div class="line"><h2>Adaptive leaderboards</h2>
+ <div class="line"><label>Attempts <select id="windowSize"><option value="0">All adaptive</option><option>500</option><option>100</option><option>50</option><option>20</option></select></label>
+ <label>Rank by <select id="ranking"><option value="gain">Total gain</option><option value="speed">Gain / min</option><option value="economy">Gain / 1k tokens</option><option value="rate">Win rate</option><option value="wins">Improvements</option></select></label></div></div>
+ <small id="scope"></small>
+ <div class="scroll board"><table id="byModel"></table></div>
+ <div class="scroll board"><table id="byStrategy"></table></div>
+ <small id="pool"></small>
+ <details><summary>How to read the rankings</summary>
+ <p>A win improves the book’s incumbent. Gain sums those quality increases on a 0–1 scale per book. Time includes loading, generation, checks and reviews. Tokens combine recorded input and output.</p>
+ <p>New AST is the share of attempts with a new candidate. Valid is the share completing evaluation without rejection. First solves count direct winners. Transfer counts successful target books from those winners. SIM credit sums learning targets for cards created in this window. Each improvement contributes min(1, 10 × gain), discounted by 0.6 per older retrieval across the three latest cards for that book. It measures association, not causality.</p>
+ <p>DPP runs during stagnation. Compare strategies cautiously because their assignments differ.</p></details>
+</section>
+<section>
+ <div class="line"><h2>Book heatmap</h2><small>Current incumbents · all attempts &nbsp; <span class="scale"></span> 0 → 100%</small></div>
+ <small>Each row uses one parser. Select a book to filter the SIM feed. A dash means the metric is unavailable.</small>
+ <div class="scroll board" id="heatBox"><table><thead><tr><th>Book</th><th>Incumbent</th><th>Precision</th><th>Recall</th><th>Definition F1</th><th>Exact F1</th><th>Quality</th><th>Exact / expected</th><th>State</th></tr></thead><tbody id="heat"></tbody></table></div>
+</section>
+<div class="grid">
+<section><h2>Fishbone · stalled edits</h2>
+<small id="fishNote"></small><div class="scroll" id="bones"></div>
+<details><summary>Mermaid source</summary><pre id="mermaid"></pre></details>
+<details><summary>Helper outcomes · all adaptive attempts</summary><div class="scroll"><table><thead><tr><th>Symptom / helper</th><th>Wins / tries</th><th>Beta estimate</th></tr></thead><tbody id="odds"></tbody></table></div></details>
+</section>
+<section id="outgoing"><div class="line"><h2>Outgoing SIM reviews</h2><select aria-label="Filter reviews by book" id="reviewBook"></select></div>
+<small id="feedNote"></small><div id="feed" class="scroll"></div></section>
+</div></div>
 <div class="grid">
 <section><h2>Attempts</h2><div class="scroll"><table><thead><tr><th>ID</th><th>Policy</th><th>Reward</th><th>Exact</th><th>In / out</th><th>Result</th></tr></thead><tbody id="history"></tbody></table></div></section>
 <section><div class="line"><h2 id="message">SIM memory</h2><button id="live">Follow latest</button></div>
@@ -32,10 +74,165 @@ pre{font:13px/1.6 monospace;color:#c1d5d3;white-space:pre-wrap;overflow-wrap:any
 <script>
 const el=id=>document.getElementById(id),put=(id,v)=>el(id).textContent=v;
 let run='',at='',busy=false,last='';
-const duration=n=>Math.floor(n/60)+'m '+Math.round(n%60)+'s';
+const duration=n=>Math.floor(Math.round(n)/60)+'m '+Math.round(n)%60+'s';
 function row(id,values){
  const tr=el(id).insertRow();for(const value of values)tr.insertCell().textContent=value;return tr
 }
+const percent=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'–';
+const count=x=>x.toLocaleString();
+const strategyName=s=>({minimal:'Minimal',creative:'Creative',random:'Random',diverse:'DPP'}[s]||s);
+function cellRow(parent,items){
+ const tr=parent.insertRow();
+ for(const item of items)tr.insertCell().textContent=item;
+ return tr
+}
+function leaderboard(id,title,field,rows,p,credits,transfers){
+ const groups=new Map(),rank=el('ranking').value;
+ for(const r of rows){
+  const key=r[field],g=groups.get(key)||{key,n:0,wins:0,gain:0,t:0,tokens:0,output:0,fresh:0,valid:0,first:0,sim:0,transfer:0};
+  g.n++;g.wins+=Number(r.improvement>0);g.gain+=r.improvement;g.t+=r.seconds;
+  g.output+=r.eval_count||0;g.tokens+=(r.prompt_eval_count||0)+(r.eval_count||0);
+  g.fresh+=Number(!!r.ast_key);g.valid+=Number(!r.reject_stage);g.sim+=credits.get(r.id)||0;
+  if(p.winners?.[r.book]?.id===r.id){
+   g.first++;g.transfer+=transfers?.filter(t=>t.source===r.book&&t.passed).length||0;
+  }
+  groups.set(key,g)
+ }
+ for(const g of groups.values()){
+  g.rate=g.wins/g.n;g.speed=g.t?60*g.gain/g.t:0;g.economy=g.tokens?1000*g.gain/g.tokens:0
+ }
+ const table=el(id);table.replaceChildren();
+ const head=table.createTHead().insertRow(),body=table.createTBody();
+ const keys=['','', 'wins','rate','gain','speed','economy'];
+ [title,'Tries','Wins','Win rate','Gain','Gain / min','Gain / 1k','Avg s','Avg tokens','Avg out','New AST','Valid','First solves','Transfer','SIM credit','Total tokens','Time'].forEach((label,i)=>{
+  const th=document.createElement('th');th.textContent=label+(keys[i]===rank?' ↓':'');head.append(th)
+ });
+ for(const g of [...groups.values()].sort((a,b)=>b[rank]-a[rank]||b.n-a.n)){
+  const tr=cellRow(body,[strategyName(g.key),g.n,g.wins,percent(g.rate),g.gain.toFixed(5),g.speed.toFixed(5),g.economy.toFixed(6),
+   (g.t/g.n).toFixed(1),count(Math.round(g.tokens/g.n)),Math.round(g.output/g.n),percent(g.fresh/g.n),percent(g.valid/g.n),
+   g.first,transfers?g.transfer:'–',g.sim.toFixed(5),count(g.tokens),duration(g.t)]);
+  tr.cells[keys.indexOf(rank)].className='ranked'
+ }
+}
+function heatmap(data,books){
+ const p=data.progress,l=p.learning;put('heat','');
+ const available=new Map(data.rows.map(r=>[r.id,r]));
+ for(const n of books){
+  const win=p.winners?.[n],base=l.incumbents[n],r=data.analytics?.best?.[n]||available.get(base?.id);
+  const values=win?[1,1,1,1,1]:[r?.precision,r?.recall,r?.definition_f1,r?.exact_f1,base?.score];
+  const label=win?(win.id?'#'+win.id:'Replay'):base?(base.id?'#'+base.id:'Scaffold'):'–';
+  const pair=win&&win.id!==base?.id?'All':r?.expected!=null?(r.exact_entries||0)+' / '+r.expected:'–';
+  const tr=row('heat',['',label,...values.map(percent),pair,win?'Solved':base?'Open':'Pending']);
+  const btn=document.createElement('button');btn.textContent='Book '+n;
+  btn.onclick=()=>{el('reviewBook').value=n;renderFeed();el('outgoing').scrollIntoView({block:'center'})};
+  tr.cells[0].append(btn);
+  values.forEach((v,i)=>{
+   if(!Number.isFinite(v))return;
+   const cell=tr.cells[i+2];cell.style.backgroundColor='hsl('+(11+v*153)+' 44% 23%)';cell.title=v.toFixed(7);
+   if(v<1&&v>.99949)cell.textContent='>99.9%'
+  })
+ }
+}
+function fishbone(l,chart){
+ const groups=new Map();put('odds','');
+ for(const [name,[wins,tries]] of Object.entries(l.helpers||{}).sort()){
+  const [cause,helper]=name.split('/');
+  row('odds',[cause+' / '+helper,wins+' / '+tries,percent((wins+1)/(tries+2))]);
+  if(tries>wins){
+   if(!groups.has(cause))groups.set(cause,[]);
+   groups.get(cause).push([helper,tries-wins])
+  }
+ }
+ const causes=Object.entries(l.causes||{}).sort((a,b)=>b[1]-a[1]);
+ const lines=['ishikawa-beta','  Parser edits without improvement'];
+ const total=causes.reduce((n,c)=>n+c[1],0);
+ put('fishNote',total+' attempts without improvement · one primary symptom per attempt');
+ put('bones','');
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ const height=84+Math.ceil(causes.length/2)*86;
+ svg.setAttribute('viewBox','0 0 510 '+height);svg.setAttribute('aria-label','Stalled edits by symptom');
+ function shape(tag,attrs,value){
+  const node=document.createElementNS(svg.namespaceURI,tag);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  if(value!=null)node.textContent=value;svg.append(node)
+ }
+ const line=(x1,y1,x2,y2)=>shape('line',{x1,y1,x2,y2,stroke:'#59857d','stroke-width':2});
+ const label=(x,y,msg,color,size)=>shape('text',{x,y,fill:color,'font-size':size,'text-anchor':'middle'},msg);
+ line(255,12,255,height-53);
+ causes.forEach(([cause,num],i)=>{
+  lines.push('    '+cause);
+  for(const [role,amount] of groups.get(cause)||[])lines.push('      '+role,'        '+amount);
+  const x=i%2?399:111,y=20+Math.floor(i/2)*86;
+  line(x,y+30,255,y+64);
+  label(x,y,cause+' · '+num,'#8de6c6',14);
+  const top=[...(groups.get(cause)||[])].sort((a,b)=>b[1]-a[1])[0];
+  if(top)label(x,y+19,'Most frequent · '+top[0]+' × '+top[1],'#b6c9c6',11)
+ });
+ if(!total)lines.push('    No failures yet');
+ shape('rect',{x:150,y:height-55,width:210,height:42,rx:9,fill:'#26443f'});
+ label(255,height-29,'No gain · '+total,'#e1fff4',15);
+ el('bones').append(svg);put('mermaid',chart||lines.join('\n'))
+}
+let latestData,reviewLimit=25,renderKey='';
+function renderFeed(){
+ const selected=el('reviewBook').value;
+ const reviews=(latestData.analytics?.history||latestData.rows).filter(r=>r.review?.probe&&(!selected||String(r.book)===selected)).reverse();
+ put('feedNote',reviews.length+' reviews · after gains or every fourth stall · independent of ranking window');
+ put('feed','');
+ for(const r of reviews.slice(0,reviewLimit)){
+  const item=document.createElement('article'),btn=document.createElement('button');
+  btn.textContent='#'+r.id+' · B'+r.book;
+  btn.onclick=()=>{at=r.id;update();el('message').scrollIntoView({block:'center'})};
+  item.append(btn,'   '+r.model+' · '+r.helper+' · '+(r.improvement?'+'+r.improvement.toFixed(6):'no gain'));
+  const v=r.review;
+  for(const [label,value] of [['Hypothesis',v.hypothesis],['Coder',v.coder],['Harness',v.harness],['Next probe',v.probe],['Branch',v.split&&v.split.action+' · '+v.split.helper]]){
+   if(!value)continue;
+   const line=document.createElement('div'),name=document.createElement('strong');
+   name.textContent=label+' · ';line.append(name,String(value));item.append(line)
+  }
+  if(!v.coder&&!v.harness)item.append('No actionable request recorded.');
+  el('feed').append(item)
+ }
+ if(!reviews.length)put('feed','No reviews yet for this selection.');
+ if(reviews.length>reviewLimit){
+  const more=document.createElement('button');more.textContent='Show 25 more';
+  more.onclick=()=>{reviewLimit+=25;renderFeed()};el('feed').append(more)
+ }
+}
+function renderAdaptive(data){
+ const p=data.progress,l=p?.learning;
+ el('jump').hidden=el('adaptive').hidden=!l?.attempts;
+ if(!l?.attempts){if(renderKey)el('overview').open=true;renderKey='';latestData=null;return}
+ if(data.name!==latestData?.name)el('overview').open=false;
+ const key=[data.name,data.total,el('windowSize').value,el('ranking').value].join('|');
+ if(key===renderKey)return;
+ if(data.name!==latestData?.name){el('reviewBook').value='';reviewLimit=25}
+ latestData=data;
+ const all=data.analytics?.history||data.rows.filter(r=>r.learning);
+ const a=all.slice(-Number(el('windowSize').value));
+ const credits=new Map(),trace=new Map();
+ for(const r of all){
+  const recent=trace.get(r.book)||[];
+  if(r.card_id){recent.unshift(r.card_id);recent.length=Math.min(recent.length,3)}
+  trace.set(r.book,recent);
+  recent.forEach((id,i)=>credits.set(id,(credits.get(id)||0)+Math.min(1,10*r.improvement)*.6**i))
+ }
+ put('scope',a.length+' of '+l.attempts+' adaptive attempts · #'+a[0]?.id+'–#'+a.at(-1)?.id+
+  (data.analytics?.history?' · full archive available':' · live server limited to latest 500 submissions · missing details shown as –'));
+ leaderboard('byModel','Model','model',a,p,credits,data.analytics?.transfers);
+ leaderboard('byStrategy','Strategy','mutation',a,p,credits,data.analytics?.transfers);
+ const dpp=a.filter(r=>r.mutation==='diverse'),known=dpp.filter(r=>Number.isInteger(r.pool));
+ put('pool',known.length?'DPP · '+known.filter(r=>r.pool>=2).length+' of '+known.length+' attempts had multiple eligible candidates · mean pool '+(known.reduce((n,r)=>n+r.pool,0)/known.length).toFixed(2):
+  dpp.length?'DPP pool sizes require the full archive monitor.':'No DPP attempts in this window.');
+ const books=[...new Set([...Object.keys(l.incumbents),...Object.keys(p.winners||{}),...all.map(r=>String(r.book))])].sort((a,b)=>a-b);
+ const select=el('reviewBook'),chosen=select.value;
+ select.replaceChildren(new Option('All books',''),...books.map(n=>new Option('Book '+n,n)));
+ select.value=books.includes(chosen)?chosen:'';
+ heatmap(data,books);fishbone(l,data.analytics?.chart);renderFeed();renderKey=key
+}
+for(const id of ['ranking','windowSize'])el(id).onchange=()=>renderAdaptive(latestData);
+el('reviewBook').onchange=()=>{reviewLimit=25;renderFeed()};
+
 async function update(){
  if(busy)return;busy=true;
  try{
@@ -51,8 +248,9 @@ async function update(){
  el('bar').max=total||1;el('bar').value=rows.length;
  el('study').hidden=!meta.meta;
  if(meta.meta){
+ if(!data.progress){put('status','Legacy monitor · open the current study monitor or run ./experiment watch on another port');el('study').hidden=true}
  const p=data.progress||{},solved=p.solved||0,books=p.books||0;
- put('status',status+' · '+total+' attempts · '+solved+' / '+books+' books solved');
+ if(data.progress)put('status',status+' · '+total+' attempts · '+solved+' / '+books+' books solved');
  el('bar').max=books||1;el('bar').value=solved;
  const winners=Object.entries(p.winners||{}).map(([n,w])=>'Book '+n+' · '+(w.replay?'replay':'#'+w.id));
  put('coverage',winners.join('   /   ')||'No exact matches yet');
@@ -64,10 +262,11 @@ async function update(){
  '\nSIM cards '+l.cards+' ('+(l.embedded||0)+' embedded) · cross-book transfers '+l.transfer_passes+' / '+l.transfer_tests+
  '\nFirst failed check · '+Object.entries(l.tests).map(([k,v])=>k+' '+v[0]).join(' · '));
  }
- put('methods','Mean retrieval credit (pairs) · model and attempt tables show latest 500 submissions · skipped books '+(p.skipped||[]).join(', '));
+ put('methods','Model summary and attempt log · latest 500 submissions across phases · skipped books '+((p.skipped||[]).join(', ')||'none'));
  }
  put('models','');put('history','');
- const active=rows.find(r=>r.id===current);
+ renderAdaptive(data);
+ const active=rows.find(r=>r.id===current)||data.analytics?.history?.find(r=>r.id===current);
  put('message','SIM memory · #'+current+(active?' · '+active.model:''));
  const changed=rows.filter(r=>r.switched), prompts=rows.filter(r=>r.policy_changed&&!r.switched);
  const novelty=a=>a.filter(r=>r.novel_valid).length+'/'+a.length;
@@ -84,7 +283,8 @@ async function update(){
  for(const m of new Set(rows.map(r=>r.model))){
  const a=rows.filter(r=>r.model===m),sum=k=>a.reduce((v,r)=>v+(r[k]||0),0);
  const best=k=>Math.max(0,...a.map(r=>r[k]||0));
- const summary=row('models',[m,a.length,meta.meta?(a.filter(r=>r.passed).length+' passes'):best('exact_entries')+' / '+(best('expected')||'–'),best('reward').toFixed(3),sum('passed'),a.filter(r=>r.done_reason==='length').length,(sum('eval_count')+sum('prompt_eval_count')).toLocaleString(),duration(sum('seconds'))]);
+ const exact=a.filter(r=>r.expected&&!r.error).sort((x,y)=>y.exact_entries/y.expected-x.exact_entries/x.expected)[0];
+ const summary=row('models',[m,a.length,exact?(exact.book?'B'+exact.book+' · ':'')+exact.exact_entries+' / '+exact.expected:'–',best('reward').toFixed(3),sum('passed'),a.filter(r=>r.done_reason==='length').length,(sum('eval_count')+sum('prompt_eval_count')).toLocaleString(),duration(sum('seconds'))]);
  const top=a.find(r=>r.reward===best('reward'));
  if(top){const button=document.createElement('button');button.textContent='#'+top.id+' · '+top.reward.toFixed(3);
  button.onclick=()=>{at=top.id;update()};summary.cells[3].replaceChildren(button)}
@@ -95,9 +295,10 @@ async function update(){
  if(r.id===current)tr.className='selected';if(r.error||r.done_reason==='length')tr.lastChild.className='warn';
  tr.onclick=()=>{at=r.id;update()}
  }
+ if(active?.review?.probe)el('decision').textContent+='\nOutgoing SIM · '+[active.review.hypothesis,active.review.coder,!h&&active.review.harness].filter(Boolean).join(' · ');
  put('notes',data.notes||'No SIM message recorded.');
  put('path','experiments/runs/'+name+'/');put('log',data.log.join('\n')||'See scores.jsonl for archived results.');
- }catch{put('status','Disconnected · reopen with ./experiment watch')}finally{busy=false}
+ }catch(error){console.error(error);put('status','Monitor update failed · retrying')}finally{busy=false}
 }
 el('runs').onchange=()=>{run=el('runs').value;at='';update()};
 el('live').onclick=()=>{at='';update()};update();setInterval(update,3000)
