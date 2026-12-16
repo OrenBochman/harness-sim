@@ -87,6 +87,9 @@ def main():
     meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
     meta.add_argument('--portfolio', action='store_true',
                       help='New study only: add a diverse SIM retrieval arm')
+    meta.add_argument('--learn',action='store_true',help='Enable incumbent-based adaptive function search')
+    meta.add_argument('--restart-ollama',action='store_true',help='Try systemd recovery after repeated outages')
+    meta.add_argument('--embed-model',help='Optional local Ollama model for batched SIM embeddings')
     meta.add_argument('--functions', action='store_true',help='Generate one helper per attempt')
     meta.add_argument('--handoff', action='store_true',help='Ask the active study to pause, then resume')
     meta.add_argument('--resume', action='store_true')

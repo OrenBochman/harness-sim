@@ -14,6 +14,7 @@ from urllib.error import URLError
 
 import dashboard
 import function_edits as edits
+import ollama_recovery
 from meta_memory import Memory, read, records, request_from, signature
 import sim_trial as sim
 from sim_trial import trial
@@ -132,20 +133,29 @@ class Study:
         self.times = Counter()
         self.pulls = Counter()
         self.rescored = 0
+        self.research = None
+        if config.get('learn'):
+            from learning_trial import Research
+            self.research = Research(self)
         for r in records(folder/'scores.jsonl'):
-            if r.get('credit_version') != CREDIT_VERSION:
+            if not r.get('learning') and r.get('credit_version') != CREDIT_VERSION:
                 self.rescored += 1
                 baseline = (self.last['pair_baseline'] if r['pair_end']
                             else self.best.get(r['book'], 0))
                 assign_credit(r, baseline)
-            self.controllers[r['model']].review(r)
+            if not r.get('learning'):
+                self.controllers[r['model']].review(r)
             self.commit(r)
-        self.report(f'Credit {CREDIT_VERSION} · {self.rescored} earlier scores recalculated')
+        self.report(f'Historical credit {CREDIT_VERSION} · {self.rescored} earlier scores recalculated')
+        if self.research:
+            self.report('Adaptive edits · incumbent-v3 after any pending pair')
         self.report(f"Loaded {sum(map(len,self.memory.groups.values()))} SIM candidates · "
                     f"{len(config['sources'])} books · {self.turn} previous attempts")
 
     def commit(self, r):
         n, model = r['book'],r['model']
+        if self.research:
+            self.research.observe(r)
         if r.get('helper'):
             self.edit_counts[n] += 1
             self.rejected += bool(r['fast_fail'])
@@ -167,7 +177,7 @@ class Study:
             stat = self.model_stats[model]
             stat[0] += 1
             stat[1] += min(1, self.block_credit / max(1,self.block_seconds) * 15)
-        if r['pair_end']:
+        if r['pair_end'] and not r.get('learning'):
             stat = self.retrieval[r['strategy']]
             stat[0] += 1
             stat[1] += (r['credit'] + self.last['credit'])/2
@@ -189,12 +199,15 @@ class Study:
         self.seen.add((n,r['sha256']))
         self.recent = (self.recent+[r])[-250:]
         self.last = r
+        if r.get('learning'):
+            return
         self.memory.observe(r)
         self.memory.add(self.folder,r,r['layout'],read(self.folder/f'book-{n}.txt'))
 
     def summary(self):
-        return dict(function_attempts=sum(self.edit_counts.values()),fast_failures=self.rejected,
-                    modular=self.modular,credit_version=CREDIT_VERSION, rescored=self.rescored,
+        return dict(learning=self.research.summary() if self.research else {},
+                    function_attempts=sum(self.edit_counts.values()),fast_failures=self.rejected,
+                    modular=self.modular,credit_version='incumbent-v3' if self.research else CREDIT_VERSION, rescored=self.rescored,
                     attempts=self.turn, solved=len(self.winners), books=len(self.config['sources']),
                     winners=self.winners, best=self.best, model_seconds=self.times, pulls=self.pulls, skipped=sorted(self.bad),
                     pairs=self.pairs, test_wins=self.pair_wins,
@@ -205,6 +218,7 @@ class Study:
         if self.cached != n:
             self.report(f'Preparing book {n}')
             pages, expected = load_book(n, self.config['sources'][str(n)])
+            self.current_pages = pages
             self.base = trial.TASK + trial.diagnostics(pages)
             self.layout = signature(self.base)
             (self.folder/f'book-{n}.txt').write_text(self.base)
@@ -281,6 +295,8 @@ class Study:
     def attempt(self, log, events):
         if shutil.disk_usage(self.folder).free < 1024**3:
             raise ValueError('Less than 1 GiB free')
+        if self.research and (not self.last or self.last['pair_end']):
+            return self.research.attempt(log,events)
         start = monotonic()
         p = self.plan()
         i = self.turn+1
@@ -415,6 +431,12 @@ def run(args, monitor):
                           seconds=args.block_seconds,mode='continuous')
         if args.functions:
             config.update(functions=True,mode='function edits')
+        if getattr(args,'learn',False):
+            config.update(learn=True,functions=True,mode='adaptive edits')
+        if getattr(args,'embed_model',None):
+            config['embedding'] = args.embed_model
+        if getattr(args,'restart_ollama',False):
+            config['restart_ollama'] = True
         config['pid'] = os.getpid()
         save(folder/'run.json',config)
         for name in ('latest','meta-latest'):
@@ -439,12 +461,21 @@ def run(args, monitor):
                 save(folder/'progress.json',study.summary())
                 goal = study.turn+args.attempts if args.attempts else None
                 failures = 0
+                last_restart = float('-inf')
                 while not (folder/'STOP').exists() and (goal is None or study.turn < goal):
                     try:
                         study.attempt(log,events)
                         failures = 0
                     except (URLError,TimeoutError,ConnectionError) as error:
                         failures += 1
+                        code = getattr(error,'code',None)
+                        report(f'Ollama error {code or type(error).__name__} · failure {failures}')
+                        if not ollama_recovery.retryable(error):
+                            raise
+                        if (failures == 2 and config.get('restart_ollama')
+                                and code not in (408,429) and monotonic()-last_restart > 600):
+                            last_restart = monotonic()
+                            ollama_recovery.recover(report)
                         if failures >= 4:
                             raise
                         report(f'Ollama unavailable ({type(error).__name__}) · retry in 30s')

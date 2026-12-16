@@ -58,6 +58,12 @@ async function update(){
  put('coverage',winners.join('   /   ')||'No exact matches yet');
  put('effect',(p.function_attempts?'Function edits · '+p.function_attempts+' · rejected early '+p.fast_failures+' · full evaluations '+(p.function_attempts-p.fast_failures)+'\n':'')+'Test feedback · '+(p.pairs||0)+' pairs · '+(p.test_wins||0)+' wins · mean score Δ '+(p.mean_test_delta||0)+
  '\nRetrieval · '+Object.entries(p.retrieval_pairs||{}).map(([key,[count,value]])=>key+' '+(value/(count||1)).toFixed(3)+' ('+count+')').join('  '));
+ if(p.learning?.attempts){
+ const l=p.learning;
+ put('effect','Adaptive edits · '+l.attempts+' · AST duplicates skipped '+(l.avoided['duplicate AST']||0)+
+ '\nSIM cards '+l.cards+' ('+(l.embedded||0)+' embedded) · cross-book transfers '+l.transfer_passes+' / '+l.transfer_tests+
+ '\nFirst failed check · '+Object.entries(l.tests).map(([k,v])=>k+' '+v[0]).join(' · '));
+ }
  put('methods','Mean retrieval credit (pairs) · model and attempt tables show latest 500 submissions · skipped books '+(p.skipped||[]).join(', '));
  }
  put('models','');put('history','');
@@ -70,6 +76,8 @@ async function update(){
  put('decision',h?('Block '+active.block+' · plan '+active.policy+(active.parent?' from '+active.parent:'')+
  '\nParser · '+h.problem+' × '+h.streak+'\nHarness · '+h.action+
  (active.helper?'\nEdit '+active.helper+' · base '+(active.base_id?'#'+active.base_id:'scaffold')+' · '+(active.fast_fail?'rejected early':'full evaluation'):'')+
+ (active.learning?'\nGain '+active.improvement+' · T '+active.temperature+' · '+active.calls+' calls · '+active.hypothesis:'')+
+ (active.review?.harness?'\nHarness request · '+active.review.harness:'')+
  (active.preflight_lines?.length?'\nPreflight fixed lines '+active.preflight_lines.join(', '):'')+
  (active.runtime_penalty!=null?'\nRuntime penalty '+active.runtime_penalty+' · evaluation '+active.evaluation_seconds+'s':'')+
  (h.outcome?'\nPrevious repair · reward Δ '+h.outcome.reward_delta:'')):'');

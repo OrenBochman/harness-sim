@@ -177,3 +177,66 @@ that passed preflight, and N.code.txt for the evaluated candidate or
 rejected source. Scores include helper, base_id, sample_checks and
 fast_fail. The dashboard counts early rejections and full evaluations.
 Compare output tokens and wall time before claiming a speedup.
+
+## Adaptive function search
+
+From the project root, opt into online learning on the existing checkpoint.
+
+```sh
+./experiment meta --resume --learn --restart-ollama --embed-model embeddinggemma-2:latest --open
+```
+
+Keep the terminal open. Use Ctrl-C to pause and `./experiment meta --resume --open`
+to continue. The three options persist in this study's local run.json. Omit
+`--restart-ollama` on first use to leave service management to the operator.
+Omit `--embed-model` to use sparse text vectors alone. The study finishes any
+pending comparison pair before switching to sequential edits. Compare the new
+phase separately by filtering scores.jsonl for `learning: true`.
+
+```sh
+tail -F experiments/runs/meta-latest/run.log
+code experiments/runs/meta-latest/hypotheses.md
+```
+
+Each book starts from its best evaluated modular parser or the tested scaffold.
+The two new helpers accept pages and entries by default. The entry filter sees
+previously accepted (word, definition) pairs so separate senses can survive.
+A solved parser gets a full evaluation on another unsolved book when that book
+is scheduled. Only a complete pass counts. See transfers.jsonl for results.
+
+The prompt reports exact matches, missing and extra rows, duplicates, definition
+errors, order, a structural probe and at most one short SIM card. The scheduler
+rotates between low scores, near solves and books waiting longest. A primary
+symptom supplies the initial helper choices. Beta sampling tracks improvements
+per helper, prompt strategy, hypothesis and model. The Mermaid ledger counts
+non-improvements once each and estimates the chance of improving with a given
+edit using (wins + 1) / (tries + 2). These observations cannot establish causation.
+
+Temperature starts at 0.35, rises by 0.10 per stalled visit up to 1.05 and
+resets on improvement. Redraws can reach 1.10. After creative prompts and
+random helper exploration, diversity rounds draw up to three alternatives.
+A greedy DPP selects one helper conditioned on the incumbent, using syntax
+features and a learned linear value estimate. Selection operates on complete
+functions. Each draw costs tokens. Only unseen assembled ASTs for that book
+advance to contract checks, sample regression tests and full evaluation.
+
+Quality weights headword precision and recall at 15% each, definition F1 at
+30% and exact F1 at 35%. An ordered full pass scores 1. The original reward
+remains available. Learning credit is positive quality gained over the best
+modular solution times (1 - runtime penalty). Solved books have a ceiling of 1.
+The AST predictor learns signed changes. A second linear predictor shares
+delayed credit among up to three recent SIM retrievals for the same book.
+
+Inspect progress.json under learning for incumbents, check counts, untested
+helpers and transfer results. Fast rejection credit sums 1 / (1 + evaluation
+seconds) by first failing stage. Check N.draws.json for rejected generations.
+Reviews after gains and every fourth stall go to reviews.jsonl. They can propose
+a diagnostic probe, helper, regression check or hypothesis branch. Reviews
+are suggestions only. Dense embeddings are cached locally in card-vectors.jsonl
+in batches of up to 32 at block boundaries. Sparse retrieval continues if the
+embedding service fails.
+
+Recovery tries a noninteractive user or system restart of ollama.service on a
+second consecutive connection or server failure. It requires existing systemd
+permissions, can interrupt other Ollama clients, and has a ten-minute cooldown
+within a process. Four consecutive retryable failures pause the study.

@@ -45,7 +45,43 @@ CONTRACT = {
 }
 
 
+FILTERS = {
+    'accept_page': 'def accept_page(page): return True',
+    'accept_entry': 'def accept_entry(word, text, group, seen): return True',
+}
+CONTRACT.update({
+    'accept_page': 'Return bool. Reject non-entry pages using structural evidence.',
+    'accept_entry': ('Return bool. Filter false entries using word, text, group (Tags) '
+                     'and seen, a set of accepted (word, text) pairs. Preserve distinct senses.'),
+})
+
+FILTER_DRIVER = """def extract(pages):
+    rows, seen = [], set()
+    def emit(i, word, group):
+        text = definition(group, word)
+        if accept_entry(word, text, group, seen):
+            rows.append((i, word, text))
+            seen.add((word, text))
+    for i, page in enumerate(pages):
+        if not accept_page(page):
+            continue
+        word, group = '', []
+        for tag in blocks(page):
+            label = normalize(headword(tag))
+            if label:
+                if word:
+                    emit(i, word, group)
+                word, group = label, []
+            if word:
+                group.append(tag)
+        if word:
+            emit(i, word, group)
+    return rows"""
+
+
 def assemble(parts):
+    if 'accept_page' in parts:
+        return '\n\n'.join([*(parts[k] for k in (*SEED,*FILTERS)), FILTER_DRIVER])
     return '\n\n'.join([*(parts[k] for k in SEED), DRIVER])
 
 
@@ -56,7 +92,7 @@ def replacement(target, text):
         if len(body) != 1 or not isinstance(body[0], ast.FunctionDef):
             return None
         fn = body[0]
-        original = ast.parse(SEED[target]).body[0]
+        original = ast.parse((SEED | FILTERS)[target]).body[0]
         if (fn.name != target or fn.decorator_list or fn.returns or getattr(fn,'type_params',[])
                 or ast.dump(fn.args) != ast.dump(original.args)
                 or not any(isinstance(node,ast.Return) for node in ast.walk(fn))):
@@ -144,6 +180,14 @@ PROBES = {
     'definition': """tags = pages[0].find_all('p')
     ok = all(isinstance(definition(tags[:n],'Alpha'),str) for n in (1,2))""",
 }
+
+
+PROBES.update({
+    'accept_page': 'ok = type(accept_page(pages[0])) is bool',
+    'accept_entry': """group = pages[0].find_all('p')
+    ok = all(type(accept_entry('Alpha','rest',group,s)) is bool
+             for s in (set(), {('Alpha','rest')}, {('Alpha','other')}))""",
+})
 
 
 def reject(parts, helper, task, before):
