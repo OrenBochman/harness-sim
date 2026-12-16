@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from datetime import datetime
 import json
 import os
-from pathlib import Path
 import sys
 from threading import Thread
 import webbrowser
@@ -88,6 +87,8 @@ def main():
     meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
     meta.add_argument('--portfolio', action='store_true',
                       help='New study only: add a diverse SIM retrieval arm')
+    meta.add_argument('--functions', action='store_true',help='Generate one helper per attempt')
+    meta.add_argument('--handoff', action='store_true',help='Ask the active study to pause, then resume')
     meta.add_argument('--resume', action='store_true')
     meta.add_argument('--no-web', action='store_true')
     for cmd in (run, watch, meta):
@@ -106,6 +107,8 @@ def main():
         cli.error('Invalid port')
     if args.action == 'meta':
         import meta_trial
+        if args.handoff and not args.resume:
+            cli.error('--handoff requires --resume')
         if args.resume and args.portfolio:
             cli.error('Resume preserves the original arms. Use --portfolio for a new study.')
         if args.attempts < 0 or args.block_seconds <= 0:

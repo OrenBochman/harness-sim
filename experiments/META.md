@@ -136,3 +136,44 @@ The recent pool can overlap the other pools. The tail covers only indexed
 candidates, subject to the existing per-layout cap. Scores include the
 selected lane and parent key. The model sees just one candidate. The
 portfolio changes retrieval only, without token-level decoding controls.
+
+## Switch to function edits
+
+Run this in a new terminal from the project root to pause an active
+meta study after its current attempt, wait for its lock and resume the
+same checkpoint. If already paused, it resumes immediately.
+
+```sh
+./experiment meta --resume --handoff --functions --open
+```
+
+Keep the terminal open or launch in the background with nohup. Use the
+printed URL even if another monitor is running. A pending comparison
+finishes under the old mode. Function mode starts with the next new pair
+and persists on later resumes. Ctrl-C pauses. Subsequent restarts need
+only `./experiment meta --resume --open`.
+
+A fixed driver groups blocks by nonempty headword within each page.
+Models replace exactly one of blocks(page), headword(block),
+definition(group, word) and normalize(text). Existing monolithic programs
+remain SIM examples. They are not automatically rewritten. Each book
+starts from a common scaffold and retains its best fully evaluated
+positive-scoring modular candidate. Both siblings see the same base.
+The prior targets missing headwords or block boundaries first, definition
+errors when at least 80% of sampled keys match, and normalization for
+whitespace errors. Every fifth pair revisits another helper.
+
+Generation is capped at 320 tokens. The harness rejects malformed edits
+before running generated code. An isolated worker probes return types or
+normalization on synthetic inputs, then evaluates sampled entry pages
+(first, middle, last and one negative page if possible). Loss of exact
+matches, first or last matches, or key coverage without an exact gain can
+reject the edit early. These checks are heuristics and can discard useful
+tradeoffs. Only a full evaluation can win. A page-local driver cannot
+handle every possible cross-page layout.
+
+Inspect N.edit.txt for the proposed function, N.parts.json for components
+that passed preflight, and N.code.txt for the evaluated candidate or
+rejected source. Scores include helper, base_id, sample_checks and
+fast_fail. The dashboard counts early rejections and full evaluations.
+Compare output tokens and wall time before claiming a speedup.

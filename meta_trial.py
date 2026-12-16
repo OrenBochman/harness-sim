@@ -13,6 +13,7 @@ from time import monotonic, sleep
 from urllib.error import URLError
 
 import dashboard
+import function_edits as edits
 from meta_memory import Memory, read, records, request_from, signature
 import sim_trial as sim
 from sim_trial import trial
@@ -125,6 +126,9 @@ class Study:
         self.block = 0
         self.seen = set()
         self.suite = {}
+        self.modular = {}
+        self.edit_counts = Counter()
+        self.rejected = 0
         self.times = Counter()
         self.pulls = Counter()
         self.rescored = 0
@@ -142,6 +146,13 @@ class Study:
 
     def commit(self, r):
         n, model = r['book'],r['model']
+        if r.get('helper'):
+            self.edit_counts[n] += 1
+            self.rejected += bool(r['fast_fail'])
+            # Only a full evaluation can promote a helper to the next base.
+            if ('error' not in r and r.get('returned') and r['reward'] > 0
+                    and r['reward'] > self.modular.get(n,{}).get('reward',0)):
+                self.modular[n] = dict(id=r['id'],reward=r['reward'])
         self.turn = r['id']
         self.counts[n] += 1
         self.times[model] += r['seconds']
@@ -182,7 +193,8 @@ class Study:
         self.memory.add(self.folder,r,r['layout'],read(self.folder/f'book-{n}.txt'))
 
     def summary(self):
-        return dict(credit_version=CREDIT_VERSION, rescored=self.rescored,
+        return dict(function_attempts=sum(self.edit_counts.values()),fast_failures=self.rejected,
+                    modular=self.modular,credit_version=CREDIT_VERSION, rescored=self.rescored,
                     attempts=self.turn, solved=len(self.winners), books=len(self.config['sources']),
                     winners=self.winners, best=self.best, model_seconds=self.times, pulls=self.pulls, skipped=sorted(self.bad),
                     pairs=self.pairs, test_wins=self.pair_wins,
@@ -228,6 +240,22 @@ class Study:
         parent = self.memory.select(method,self.layout,self.base[len(trial.TASK):]+' '+query,rng)
         notes = 'No previous candidate.'
         checks, origin, parent_score, replay_pass = {}, None, 0, False
+        if self.config.get('functions'):
+            incumbent = self.modular.get(n)
+            parts = (json.loads(read(self.folder/f"{incumbent['id']}.parts.json"))
+                     if incumbent else edits.SEED.copy())
+            checks = edits.measure(parts,self.task)
+            helper = edits.target_for(checks,self.edit_counts[n]//2)
+            ctrl = self.controllers[model]
+            plan = dict(start=self.turn+1,book=n,model=model,block=self.block+int(new_block),
+                        strategy=strategy,method=method,origin=parent['origin'] if parent else None,
+                        parts=parts,helper=helper,base_id=incumbent['id'] if incumbent else None,
+                        hint=parent['compact'] if parent else '',checks=checks,notes='',
+                        parent_score=incumbent['reward'] if incumbent else 0,replay_pass=False,
+                        seed=42+self.turn,tests_first=bool(rng.getrandbits(1)),
+                        instruction=ctrl.instruction,limit=320,baseline=self.best.get(n,0))
+            save(self.folder/'pair.json',plan)
+            return plan
         if parent:
             origin = parent['origin']
             score, checks = evaluate(parent['code'],self.task)
@@ -272,25 +300,45 @@ class Study:
                 '# checks: missing extra duplicates whitespace_only wrong_text order_ok first_ok last_ok')
         if self.memory.portfolio:
             text = text.replace('bm25 keywords', 'bm25 followed by two observed HTML tags')
+        helper = p.get('helper')
+        if helper:
+            text,note = edits.prompt(self.base,p,tested)
         stem = self.folder/str(i)
         stem.with_suffix('.prompt.txt').write_text(text)
         stem.with_suffix('.notes.txt').write_text(note)
         label = p['strategy']+(' + tests' if tested else '')
+        if helper:
+            label = helper+' / '+label
         self.report(f"#{i} · block {p['block']} · book {n} · {model} · {label} · generating")
         def event(stage, **values):
             print(json.dumps(dict(id=i,book=n,model=model,stage=stage,**values)),file=events)
-        event('plan',strategy=label,parent=p['origin'],method=p['method'])
+        event('plan',strategy=label,parent=p['origin'],method=p['method'],
+              helper=helper,base_id=p.get('base_id'))
         answer,usage = sim.generate(model,text,seed,.5,p['limit'])
         raw,idea = sim.candidate(answer)
         code,fixes = sim.fix_joins(raw)
         if fixes:
             stem.with_suffix('.original.txt').write_text(raw)
+        eval_start = monotonic()
+        error, sample_checks = None, {}
+        if usage.get('done_reason') == 'length' and (helper or answer.count('```')%2):
+            error = 'truncated output'
+        if helper:
+            stem.with_suffix('.edit.txt').write_text(raw)
+            replacement = edits.replacement(helper,code)
+            if not replacement:
+                error = error or 'invalid helper signature'
+            if not error:
+                parts = {**p['parts'],helper:replacement}
+                code = edits.assemble(parts)
+                error, sample_checks = edits.reject(parts,helper,self.task,p['checks'])
+                if not error:
+                    save(stem.with_suffix('.parts.json'),parts)
         stem.with_suffix('.code.txt').write_text(code)
         key = sim.fingerprint(code)
-        eval_start = monotonic()
-        if usage.get('done_reason') == 'length' and answer.count('```')%2:
-            result = sim.evaluate('truncated output',self.task[1],len(self.task[0]),self.task[2],code,False)
-            checks = dict(error='truncated output')
+        if error:
+            result = sim.evaluate(error,self.task[1],len(self.task[0]),self.task[2],code,False)
+            checks = dict(error=error)
         else:
             result,checks = evaluate(code,self.task)
         elapsed = round(monotonic()-eval_start,4)
@@ -309,6 +357,9 @@ class Study:
                       load_seconds=(usage.get('load_duration') or 0)/1e9,
                       seconds=round(monotonic()-start,3),pair_end=second,
                       novel_valid=not duplicate and 'error' not in result)
+        if helper:
+            record.update(helper=helper,base_id=p.get('base_id'),sample_checks=sample_checks,
+                          fast_fail=bool(error))
         sim.apply_runtime(record,self.recent)
         record['harness'] = self.controllers[model].review(record)
         assign_credit(record, p['baseline'])
@@ -318,7 +369,8 @@ class Study:
         used = 0 if p['block']!=self.block else self.block_seconds
         record['end_block'] = second and (used+record['seconds']>=self.config['seconds']
                               or record['harness']['rotate'] or self.block_count>=11)
-        event('parser',checks=checks,score=record['reward'])
+        event('parser',checks=checks,score=record['reward'],helper=helper,
+              fast_fail=bool(helper and error),sample_checks=sample_checks)
         event('harness',**record['harness'],test_delta=record['test_delta'])
         print(json.dumps(record),file=log,flush=True)
         self.commit(record)
@@ -339,7 +391,14 @@ def run(args, monitor):
         folder = root/datetime.now().strftime('%Y%m%d-%H%M%S-%f-meta')
         folder.mkdir(mode=0o700)
     with (root/'.meta.lock').open('a') as lock, (folder/'run.log').open('a',buffering=1) as output:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            if not args.handoff:
+                raise
+            print('Pausing the active study after its current attempt. Waiting for the lock…',flush=True)
+            (folder/'STOP').touch()
+            fcntl.flock(lock,fcntl.LOCK_EX)
         def report(message):
             line = f'{datetime.now():%H:%M:%S}  {message}'
             print(line,file=output)
@@ -354,6 +413,8 @@ def run(args, monitor):
                 raise ValueError('No saved references')
             config = dict(meta=True,portfolio=args.portfolio,models=sim.MODEL_SETS[args.model],sources=ids,
                           seconds=args.block_seconds,mode='continuous')
+        if args.functions:
+            config.update(functions=True,mode='function edits')
         config['pid'] = os.getpid()
         save(folder/'run.json',config)
         for name in ('latest','meta-latest'):
