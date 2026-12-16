@@ -44,7 +44,7 @@ attempt, or click an attempt to see the SIM input. IDs span both models.
 - memory-N.txt is a retrospective multi-message summary. Consult the numbered
   prompts for what was actually sent.
 
-The default is eight attempts per model, Qwen then Gemma, in one process.
+The default is eight attempts per model, rotating Qwen and Gemma in one process.
 Each invocation starts empty. Select --model qwen or --model gemma for one.
 With --memory one, each call receives at most one historical experience.
 Explore reads the last outcome, repair the last evaluated candidate, and
@@ -74,3 +74,49 @@ The first command pairs the historical prompt with single-message code-only
 mode. The second changes only style or only retrieval. All four use the same
 per-attempt seed and temperature, with a 1,024-token output limit. Read the
 probe's scores.jsonl directly. The dashboard lists extraction trials only.
+
+## Blocked runs and harness repair
+
+```sh
+./experiment run --book 14 --model qwen35 --attempts 12 --open
+./experiment run --book 14 --model all --attempts 12 --schedule blocked --fixed-harness
+```
+
+Use qwen3.5:4b or qwen3.5:9b individually. The qwen35 group runs those two
+in that order. The all group adds Qwen 2.5 Coder 7B first and Gemma 4 E4B last.
+The default both still selects the original pair. Install selected tags in
+Ollama first. The attempt count is per model. Each model retains its own
+bandit and harness settings across visits. Parser memory is shared within a run.
+
+- sequential consumes the entire budget before switching.
+- blocked rotates after ceil(attempts/3) trials per model.
+- adaptive (default) starts with the same block length k. For each model
+  with a previous switch sample, estimate the block needed to keep loading
+  near 10% of runtime as ceil(9 × median switch load / median non-load time).
+  Average this estimate with k, round up and clamp between ceil(k/2) and 2k.
+  The remaining model budget is always an upper bound. Ollama load_duration
+  approximates switch cost. The initial cold start is excluded from switch
+  samples. Models may remain resident, making a revisit cheap.
+
+Follow the three steps with `tail -F experiments/runs/latest/sim.jsonl`.
+The planner and reviewer are local rules. Only the parser calls Ollama.
+
+1. Plan from per-model bandit results, pending harness repairs and shared
+   experiences. A fresh model can refine an existing nonempty candidate.
+   The prompt file contains the selected SIM and code.
+2. Generate and evaluate the parser, then record source, errors and score.
+3. Review the result. After three consecutive failures of the same class
+   on a model, move full memory to one, then request compression for output
+   caps, repair for errors or exploration for extraction failures. Output
+   caps also raise the budget by 256 up to 1,536 unless --limit pins it.
+   After six such failures and each additional three, adaptive scheduling
+   yields the block early. A later visit uses the remaining attempts.
+   The next result on that model records the reward delta. No code files,
+   scoring rules or isolation settings are modified by the model.
+
+Use --fixed-harness to disable these controller changes and bootstrap,
+and --schedule blocked for fixed blocks. The dashboard compares new
+runnable ASTs on the first attempt after a switch with those immediately
+after a within-model policy change. A runnable submission may return no
+entries. These descriptive rates can reflect ordering, shared memory and
+changing policy. They do not establish a causal effect of switching.

@@ -20,11 +20,11 @@ pre{font:13px/1.6 monospace;color:#c1d5d3;white-space:pre-wrap;overflow-wrap:any
 <header><h1><b>SIM</b> / Experiment monitor</h1><select id="runs" aria-label="Run"></select></header>
 <section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small></div>
 <progress id="bar" value="0" max="1"></progress>
-<div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div></section>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></section>
 <div class="grid">
 <section><h2>Attempts</h2><div class="scroll"><table><thead><tr><th>ID</th><th>Policy</th><th>Reward</th><th>Exact</th><th>In / out</th><th>Result</th></tr></thead><tbody id="history"></tbody></table></div></section>
 <section><div class="line"><h2 id="message">SIM memory</h2><button id="live">Follow latest</button></div>
-<small>Select an attempt to inspect its incoming memory.</small><pre id="notes"></pre></section>
+<small>Select an attempt to inspect its incoming memory.</small><pre id="decision"></pre><pre id="notes"></pre></section>
 </div>
 <section><div class="line"><h2>Run log</h2><small id="path"></small></div><pre id="log"></pre></section>
 <script>
@@ -50,6 +50,13 @@ async function update(){
  put('models','');put('history','');
  const active=rows.find(r=>r.id===current);
  put('message','SIM memory · #'+current+(active?' · '+active.model:''));
+ const changed=rows.filter(r=>r.switched), prompts=rows.filter(r=>r.policy_changed&&!r.switched);
+ const novelty=a=>a.filter(r=>r.novel_valid).length+'/'+a.length;
+ put('switches',changed.length?'New runnable submissions · after model switch '+novelty(changed)+' · after policy change within model '+novelty(prompts)+' · switch loads '+changed.reduce((s,r)=>s+(r.load_seconds||0),0).toFixed(1)+'s':'');
+ const h=active?.harness;
+ put('decision',h?('Block '+active.block+' · plan '+active.policy+(active.parent?' from #'+active.parent:'')+
+ '\nParser · '+h.problem+' × '+h.streak+'\nHarness · '+h.action+
+ (h.outcome?'\nPrevious repair · reward Δ '+h.outcome.reward_delta:'')):'');
  for(const m of new Set(rows.map(r=>r.model))){
  const a=rows.filter(r=>r.model===m),sum=k=>a.reduce((v,r)=>v+(r[k]||0),0);
  const best=k=>Math.max(0,...a.map(r=>r[k]||0));

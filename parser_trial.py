@@ -160,7 +160,7 @@ def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=N
     with build_opener(ProxyHandler({})).open(req,timeout=600) as response:
         data = json.load(response)
     return data['response'], {k:data.get(k) for k in
-                              ('prompt_eval_count','eval_count','total_duration','done_reason')}
+                              ('prompt_eval_count','eval_count','total_duration','done_reason','load_duration')}
 
 
 ARMS = 4

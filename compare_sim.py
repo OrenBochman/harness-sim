@@ -39,13 +39,18 @@ def compare(folder, baseline):
     if len(rows) != count or (folder/'initial.txt').read_bytes() != (baseline/'initial.txt').read_bytes():
         raise ValueError('Incomplete trial or incompatible diagnostics')
     results = {'baseline': summarize(read(baseline))}
-    earlier = set()
+    origins = {}
+    transferred = Counter()
+    for r in rows:
+        models = origins.setdefault(r['sha256'], set())
+        if models - {r['model']}:
+            transferred[r['model']] += 1
+        models.add(r['model'])
     for model in dict.fromkeys(r['model'] for r in rows):
         group = [r for r in rows if r['model'] == model]
         results[model] = dict(**summarize(group), first16=summarize(group[:16]),
-                              from_previous_model=sum(r['sha256'] in earlier for r in group),
+                              from_previous_model=transferred[model],
                               policies=Counter(r['policy'] for r in group))
-        earlier.update(r['sha256'] for r in group)
     return results
 
 

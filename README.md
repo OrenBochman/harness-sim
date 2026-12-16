@@ -10,6 +10,8 @@
 ./experiment watch --open
 # Or start a trial with its own dashboard
 ./experiment run --book 14 --model gemma --attempts 8 --open
+# Rotate Qwen 3.5 4B and 9B in adaptive blocks
+./experiment run --book 14 --model qwen35 --attempts 12 --open
 # Follow in a second terminal
 tail -F experiments/runs/latest/run.log
 ```

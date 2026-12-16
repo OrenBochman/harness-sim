@@ -12,8 +12,11 @@ from urllib.error import URLError
 import zlib
 
 import parser_trial as trial
+from trial_control import blocks, Controller, Q4, Q9
 
 MODELS = (trial.MODEL, 'gemma4:e4b')
+MODEL_SETS = {'qwen':MODELS[:1], 'gemma':MODELS[1:], 'both':MODELS,
+              Q4:(Q4,), Q9:(Q9,), 'qwen35':(Q4, Q9), 'all':(MODELS[0], Q4, Q9, MODELS[1])}
 POLICIES = (
     ('explore', 0.9, 'Invent a new strategy. Avoid past failures.'),
     ('refine', 0.35, 'Improve the best candidate using its scores.'),
@@ -135,7 +138,7 @@ def generate(model, text, seed, temp, limit=560):
     for retry in range(3):
         try:
             return trial.request(text, seed, temp, model=model, limit=limit,
-                                 think=False if model.startswith('gemma4') else None)
+                                 think=False if model.startswith(('gemma4', 'qwen3.5')) else None)
         except (URLError, TimeoutError, ConnectionError):
             if retry == 2:
                 raise
@@ -143,7 +146,7 @@ def generate(model, text, seed, temp, limit=560):
 
 
 def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
-        mode='full', limit=None, report=None):
+        mode='full', limit=None, report=None, schedule='sequential', adaptive=False):
     def emit(message):
         if report:
             report(message)
@@ -158,16 +161,32 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
         folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     (folder/'initial.txt').write_text(base)
     history, seen = [], set()
-    with (folder/'scores.jsonl').open('x', buffering=1) as log:
-        for model in models:
-            arms = [[] for _ in POLICIES]
-            for attempt in range(1, attempts + 1):
-                arm = trial.choose(arms)
-                index = next(i for i, a in enumerate(arms) if a is arm)
-                policy = POLICIES[index]
+    controls = {}
+    for model in models:
+        budget = limit or (1024 if mode != 'full' and model.startswith('gemma4') else 560)
+        controls[model] = Controller(POLICIES, mode, budget, limit is not None, adaptive)
+    with (folder/'scores.jsonl').open('x', buffering=1) as log, \
+            (folder/'sim.jsonl').open('x', buffering=1) as events:
+        def event(stage, **payload):
+            print(json.dumps(dict(id=current, model=model, stage=stage, **payload)), file=events)
+
+        for block in blocks(models, attempts, schedule, history):
+            model = block.model
+            controller = controls[model]
+            emit(f'Block {block.number} {model} · up to {block.size} attempts')
+            for attempt in range(block.start, block.start + block.size):
+                policy, arm = controller.plan(history)
+                budget = controller.budget
+                mode = controller.mode
                 text = prompt(base, history, policy, mode)
-                budget = limit or (1024 if mode != 'full' and model.startswith('gemma4') else 560)
+                if controller.instruction:
+                    text += '\n' + controller.instruction
                 current = len(history)+1
+                switched = bool(history and history[-1]['model'] != model)
+                parent = re.search(r'\nCandidate #(\d+):', text)
+                event('plan', parent=int(parent[1]) if parent else None, policy=policy[0], memory=mode, limit=budget,
+                      instruction=controller.instruction, prompt=f'{current}.prompt.txt',
+                      block=block.number, switched=switched)
                 stem = folder / str(current)
                 stem.with_suffix('.prompt.txt').write_text(text)
                 emit(f'[{current}/{len(models)*attempts}] {model} {policy[0]} generating '
@@ -187,7 +206,22 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
                               seconds=round(monotonic()-start, 3),
                               sha256=key, idea=idea, **usage, **result)
                 stem.with_suffix('.code.txt').write_text(code)
+                load = usage.get('load_duration')
+                record.update(parent=int(parent[1]) if parent else None,
+                              policy_changed=bool(history and history[-1]['policy'] != policy[0]),
+                              block=block.number, block_size=block.size, switched=switched,
+                              load_seconds=round(load/1e9, 4) if load is not None else None,
+                              novel_valid='error' not in result and key not in seen)
+                event('parser', candidate=f'{current}.code.txt', reward=result['reward'],
+                      exact=result.get('exact_entries'), error=result.get('error'))
+                review = controller.review(record)
+                record['harness'] = review
+                event('harness', **review)
                 print(json.dumps(record), file=log)
+                if switched:
+                    emit(f"Switch to {model} · load {record['load_seconds']}s")
+                if review['action'] != 'keep':
+                    emit(f"Harness · {review['problem']} x{review['streak']} · {review['action']}")
                 status = result.get('error') or f"exact={result['exact_entries']}/{len(expected)} rows={result['returned']}"
                 emit(f"[{current}/{len(models)*attempts}] {model} {status} reward={result['reward']:.3f} "
                      f"tokens={usage.get('prompt_eval_count')}+{usage.get('eval_count')} "
@@ -196,6 +230,10 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
                 arm.append(record)
                 history.append(record)
                 seen.add(key)
+                block.used += 1
+                if review['rotate'] and schedule == 'adaptive' and len(models) > 1:
+                    emit('Repeated failure · yield block')
+                    break
             (folder/f'memory-{len(history)}.txt').write_text(memory(history, 'refine'))
     (folder/'complete').write_text(str(len(history)))
 

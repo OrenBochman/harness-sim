@@ -41,8 +41,9 @@ def start(args):
     root = dashboard.ROOT
     folder = root/name
     folder.mkdir(mode=0o700, parents=True)
-    models = {'both':sim.MODELS, 'gemma':sim.MODELS[1:], 'qwen':sim.MODELS[:1]}[args.model]
+    models = sim.MODEL_SETS[args.model]
     meta = dict(models=models, book=args.book, total=len(models)*args.attempts,
+                schedule=args.schedule, adaptive=not args.fixed_harness,
                 mode=args.memory, attempts=args.attempts, limit=args.limit, pid=os.getpid())
     (folder/'run.json').write_text(json.dumps(meta))
     with (folder/'run.log').open('x', buffering=1) as log:
@@ -59,7 +60,8 @@ def start(args):
         try:
             with monitor(None if args.no_web else args.port, args.open):
                 sim.run(*sim.trial.load_trial(args.book), folder, args.attempts,
-                        models=models, mode=args.memory, limit=args.limit, report=report)
+                        models=models, mode=args.memory, limit=args.limit, report=report,
+                        schedule=args.schedule, adaptive=not args.fixed_harness)
                 report('Complete. Browse results with ./experiment watch')
         except (Exception, KeyboardInterrupt) as exc:
             reason = type(exc).__name__
@@ -83,7 +85,9 @@ def main():
         cmd.add_argument('--port', type=int, default=8765)
         cmd.add_argument('--open', action='store_true', help='Open in your default browser')
     run.add_argument('--book', required=True, type=int)
-    run.add_argument('--model', choices=('qwen','gemma','both'), default='both')
+    run.add_argument('--model', choices=sim.MODEL_SETS, default='both')
+    run.add_argument('--schedule', choices=('adaptive','blocked','sequential'), default='adaptive')
+    run.add_argument('--fixed-harness', action='store_true', help='Disable failure-triggered repairs')
     run.add_argument('--memory', choices=('one','full','none'), default='one')
     run.add_argument('--limit', type=int, help='Override maximum output tokens (1–1536)')
     run.add_argument('--attempts', type=int, default=8, help='Attempts per model (default 8)')
