@@ -1,0 +1,215 @@
+"""Local black-box parser experiment. No production writes or model tools."""
+import argparse
+from collections import Counter, defaultdict
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import subprocess
+import sys
+import tempfile
+from time import monotonic
+from urllib.request import Request, build_opener, ProxyHandler
+from zipfile import ZipFile
+
+import pyarrow.parquet as pq
+from lexicon import chapters, DATA, digest
+
+MODEL = 'qwen2.5-coder:7b'
+LIMIT = 5
+TASK = """Write a Python function extract(pages) for a lexicon EPUB. Infer the entry structure from the diagnostics. pages is a list in spine order of BeautifulSoup body Tags, with zero-based indices. Return a list of tuples (page_index, headword_string, definition_string) in reading order. Extract all entries with complete definitions. Omit front/back matter, navigation and duplicate entries from the index. For text use ' '.join(tag.get_text().split()) and join separate definition paragraphs with two newline characters. No files or tools. Do not hardcode page numbers, counts or synthetic class names. bs4 and re are available. Return only a complete fenced Python code block.
+Anonymous diagnostics (no actual text). Tag.cN denotes a CSS class combination anonymized per book. Shapes list direct child elements. Ranges are inclusive. Counts refer to elements, not entries.
+"""
+TAGS = set('p div span a b i em strong br ul ol li h1 h2 h3 h4 h5 h6 article section nav dl dt dd table td tr blockquote sup sub aside'.split())
+
+
+def plain(tag):
+    return ' '.join(tag.get_text().split())
+
+
+def diagnostics(pages):
+    classes, counts, docs, starts = {}, Counter(), defaultdict(set), Counter()
+    shapes, empty, links, lengths = defaultdict(Counter), Counter(), Counter(), Counter()
+    occurrences = defaultdict(set)
+
+    def kind(node):
+        name = node.name if node.name in TAGS else 'other'
+        cls = tuple(node.get('class', ()))
+        return name + ('.c' + str(classes.setdefault(cls, len(classes))) if cls else '')
+
+    for idx, body in enumerate(pages):
+        sequence = []
+        for tag in body.find_all(True):
+            k = kind(tag)
+            value = plain(tag)
+            counts[k] += 1
+            docs[k].add(idx)
+            empty[k] += not value
+            lengths[k] += len(value)
+            links[k] += bool(tag.get('href'))
+            shapes[k][tuple(kind(n) for n in tag.find_all(recursive=False)[:5])] += 1
+            if tag.name in ('p','li','dt','dd','h1','h2','h3','h4','td'):
+                if len(sequence) < 5:
+                    sequence.append(k + ('' if value else '(empty)'))
+                if value:
+                    occurrences[value].add((idx, k))
+        starts[tuple(sequence)] += 1
+    lines = [f'{len(pages)} documents. Common elements:']
+    for k, n in counts.most_common(18):
+        indices = docs[k]
+        shape = ','.join(shapes[k].most_common(1)[0][0]) or '-'
+        lines.append(f'{k} n={n} docs={len(indices)} range={min(indices)}..{max(indices)} '
+                     f'empty={empty[k]} mean_chars={lengths[k]//n} href={links[k]} children={shape}')
+    lines.append('First block patterns (including empty blocks):')
+    lines.extend(f'{n} docs: {" ".join(pattern)}' for pattern,n in starts.most_common(8))
+    repeated = Counter()
+    for positions in occurrences.values():
+        if len(positions) == 2:
+            (i, a), (j, b) = sorted(positions)
+            if i != j:
+                repeated[a,b] += 1
+    lines.append('Equal nonempty block text occurring twice across documents:')
+    lines.extend(f'{a} -> {b}: {n}' for (a,b),n in repeated.most_common(8))
+    return '\n'.join(lines)
+
+
+# Run model code in a disposable namespace with no project, home, network
+# or reference answers. Only the in-memory HTML and the submission go in.
+WORKER = """
+import sys, json, bs4, re, contextlib, io
+code, html = json.load(sys.stdin)
+pages = [bs4.BeautifulSoup(s,'html.parser').body for s in html]
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        scope = dict(bs4=bs4,re=re,BeautifulSoup=bs4.BeautifulSoup)
+        exec(compile(code, '<candidate>', 'exec'), scope)
+        rows = list(scope['extract'](pages))
+    print(json.dumps(rows))
+except BaseException as exc:
+    print(json.dumps({'error': type(exc).__name__}))
+"""
+ERRORS = set('SyntaxError IndentationError ValueError AttributeError IndexError KeyError NameError TypeError ImportError ModuleNotFoundError UnboundLocalError StopIteration'.split())
+
+
+def limits():
+    resource.setrlimit(resource.RLIMIT_CPU, (10, 11))
+    resource.setrlimit(resource.RLIMIT_AS, (512*1024**2,)*2)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (8*1024**2,)*2)
+    resource.setrlimit(resource.RLIMIT_CORE, (0,0))
+
+
+def execute(code, html):
+    base = Path(sys.base_prefix)
+    import bs4
+    site = Path(bs4.__file__).resolve().parents[1]
+    cmd = ['bwrap','--unshare-all','--die-with-parent','--new-session','--clearenv',
+           '--ro-bind','/usr','/usr','--ro-bind','/lib','/lib','--ro-bind','/lib64','/lib64',
+           '--ro-bind',str(base),'/runtime','--dev','/dev','--tmpfs','/tmp',
+           '--chdir','/tmp','--setenv','PYTHONPATH','/deps']
+    for package in ('bs4', 'soupsieve', 'typing_extensions.py'):
+        cmd += ['--ro-bind',str(site/package),'/deps/'+package]
+    cmd += ['--','/runtime/bin/python3','-B','-S','-c',WORKER]
+    with tempfile.TemporaryFile() as output:
+        try:
+            proc = subprocess.run(cmd, input=json.dumps([code,html]).encode(), stdout=output,
+                                  stderr=subprocess.DEVNULL, timeout=18, preexec_fn=limits)
+            output.seek(0)
+            if proc.returncode:
+                return 'worker failure'
+            result = json.load(output)
+        except subprocess.TimeoutExpired:
+            return 'timeout'
+        except (ValueError, RecursionError):
+            return 'invalid output'
+    if isinstance(result, dict):
+        error = result.get('error')
+        return error if isinstance(error,str) and error in ERRORS else 'candidate exception'
+    return result if isinstance(result, list) else "invalid output"
+
+
+def score(rows, expected, page_count):
+    if isinstance(rows, str):
+        return dict(error=rows, passed=False)
+    if not isinstance(rows,list) or not all(
+            isinstance(r,list) and len(r)==3 and type(r[0]) is int and
+            all(isinstance(s,str) for s in r[1:]) for r in rows):
+        return dict(error='invalid tuple format',passed=False)
+    targets = {(i,w):d for i,w,d in expected}
+    keys = {(i,w) for i,w,d in rows}
+    matched = keys & targets.keys()
+    return dict(expected=len(expected), returned=len(rows),
+                nonempty=sum(bool(w.strip() and d.strip()) for i,w,d in rows),
+                distinct_headwords=len({r[1] for r in rows}),
+                matching_headwords=len({r[1] for r in rows} & {r[1] for r in expected}),
+                correct_page_and_word=len(matched),
+                exact_entries=sum((Counter(map(tuple,rows)) & Counter(expected)).values()),
+                invalid_page=sum(not 0 <= i < page_count for i,w,d in rows),
+                passed=list(map(tuple,rows))==expected)
+
+
+def request(prompt):
+    body = dict(model=MODEL, prompt=prompt, stream=False, keep_alive='15m',
+                options=dict(temperature=0.2,seed=42,num_ctx=4096,num_predict=900))
+    req = Request('http://127.0.0.1:11434/api/generate', json.dumps(body).encode(),
+                  {'Content-Type':'application/json'})
+    with build_opener(ProxyHandler({})).open(req,timeout=600) as response:
+        data = json.load(response)
+    return data['response'], {k:data.get(k) for k in
+                              ('prompt_eval_count','eval_count','total_duration','done_reason')}
+
+
+def run(pages, expected, folder):
+    base = TASK + diagnostics(pages)
+    html = ['<body>'+body.decode_contents()+'</body>' for body in pages]
+    folder.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (folder/'initial.txt').write_text(base)
+    history, last = [], ''
+    for attempt in range(1,LIMIT+1):
+        prompt = base
+        if history:
+            prompt += '\nPrevious submission:\n'+last+'\nAutomated test history:\n'
+            prompt += json.dumps(history)+'\nRevise your solution to pass. Return full Python only.'
+        started = monotonic()
+        answer, usage = request(prompt)
+        match = re.search(r'```(?:python|py)?\s*\n(.*?)```',answer,re.S|re.I)
+        last = (match[1] if match else answer).strip()
+        (folder/f'attempt-{attempt}.txt').write_text(last)
+        result = score(execute(last,html),expected,len(pages))
+        history.append(result)
+        report = dict(attempt=attempt, seconds=round(monotonic()-started,2), **usage, **result)
+        with (folder/'scores.jsonl').open('a') as log:
+            print(json.dumps(report),file=log)
+        print(json.dumps(report),flush=True)
+        if result['passed']:
+            break
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--book',type=int,required=True)
+    cli.add_argument('--output',type=Path,required=True)
+    args = cli.parse_args()
+    test = execute("def extract(pages): return [(0, 'a', pages[0].get_text())]",['<body>b</body>'])
+    if test != [[0,'a','b']]:
+        cli.error('Isolated runner self-test failed')
+    books = sorted((DATA/'ingest').glob('*.[eE][pP][uU][bB]'))
+    if not 1 <= args.book <= len(books):
+        cli.error('Invalid source number')
+    path = books[args.book-1]
+    reference = DATA/'wiki'/digest(path)/'entries.parquet'
+    if reference.is_symlink() or reference.parent.is_symlink():
+        cli.error('Invalid reference')
+    with ZipFile(path) as book:
+        docs = list(chapters(book,keep_links=True))
+    indices = {name:i for i,(name,_) in enumerate(docs)}
+    table = pq.ParquetFile(reference).read(columns=['member','headword','definition'])
+    expected = [(indices[r['member']],r['headword'],r['definition']) for r in table.to_pylist()]
+    if not expected:
+        cli.error('Empty reference')
+    run([b for _,b in docs],expected,args.output)
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    main()

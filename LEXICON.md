@@ -272,3 +272,30 @@ page ID, character offsets (end exclusive), phrase, candidate IDs and status.
 Unique means one matching page, not a verified link. Simple parenthesized
 author-year and numeric bracket citations are flagged as unverified.
 Expect false positives, missed formats and unresolved lists of terms.
+
+## Autonomous parser trial
+
+Use a human terminal in the Linux project root. This optional experiment
+requires Bubblewrap, the local virtual environment, Ollama with
+`qwen2.5-coder:7b`, and an existing Parquet reference for the selected EPUB.
+Confirm the current book number before running. Use a new private output
+directory each time.
+
+```sh
+.venv/bin/python parser_trial.py --book 14 --output data/trials/run-01
+```
+
+The harness sends anonymized structural statistics to local Ollama, then
+the previous submission and aggregate test results on each retry. Each
+request is stateless with seed 42, temperature 0.2 and a 900-token generation
+limit. It stops at five attempts or an exact ordered match of chapter
+indices, headwords and complete definitions. This tests agreement with the
+existing extraction. It cannot establish the correctness of that reference.
+
+A disposable offline worker receives the chapter HTML and generated code.
+It has no project mount or reference answers. Treat submissions as untrusted
+and never run saved code directly. The runner logs diagnostics, candidate
+source and scores to the requested directory. It never installs a parser,
+updates Parquet, trains model weights or sends a source excerpt to Ollama.
+A completed trial can have zero successful submissions. Inspect the
+`passed` field in scores.jsonl.
