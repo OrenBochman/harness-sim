@@ -30,14 +30,31 @@ article{border-top:1px solid #344849;padding:12px 0;overflow-wrap:anywhere}
 article div{margin:5px 0}article strong{color:#f3cc91}#feed{max-height:460px;margin-top:10px}
 @media(max-width:950px){#adaptive .grid{grid-template-columns:1fr}section{padding:12px}}
 nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-margin-top:85px}
+#traceInfo{white-space:pre-line}#diagram{padding:0;background:#131d20;border-radius:9px}#lineage{scroll-margin-top:12px}
 </style>
 <header><h1><b>SIM</b> / Experiment monitor</h1><select id="runs" aria-label="Run"></select></header>
 <section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small></div>
 <progress id="bar" value="0" max="1"></progress>
 <details id="overview" open><summary>Model summary · all phases in recent history</summary><div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></details></section>
 <section id="study" hidden style="margin-top:16px"><h2>Harness study</h2>
-<div class="line"><div id="coverage"></div><nav id="jump" hidden><a href="#adaptive">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
+<div class="line"><div id="coverage"></div><nav id="jump" hidden><a id="lineageLink" href="#lineage">SIM lineage</a><a href="#byModel">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
 <div id="adaptive" hidden>
+<section id="lineage" hidden>
+<div class="line"><h2>SIM lineage</h2><label>Destination <select id="destination"><option value="gain">Improvements</option><option value="cross">Cross-model gains</option><option value="all">All edits</option></select></label></div>
+<div class="line"><select id="target" aria-label="Trace ending at attempt"></select><small id="traceStats"></small></div>
+<p><small><b>Solid green</b> · incumbent code &nbsp; <span class="warn">Dashed amber</span> · SIM delivered to prompt &nbsp; · &nbsp; Select any node to inspect its review.</small></p>
+<div id="diagram" class="scroll"></div>
+<article id="traceInfo"></article>
+<small id="comparison"></small>
+<details><summary>Review cards followed by improvements</summary>
+<p id="exposure"></p><div class="scroll"><table><thead><tr><th>Card → gain</th><th>Author</th><th>Recipient</th><th>Books</th><th>Gain</th><th>Coder text</th></tr></thead><tbody id="handoffs"></tbody></table></div></details>
+<details open><summary>Harness request ledger</summary>
+<p id="requestStats"></p>
+<div class="line"><label>Show <select id="requestType"><option>Unverified</option><option>Needs clarification</option><option>No request</option><option>All</option></select></label>
+<label>Book <select id="requestBook"></select></label></div>
+<p>Unverified means a request has no recorded implementation receipt. Short or boilerplate messages are flagged heuristically. A matching probe, hypothesis or later book pass does not certify a new test.</p>
+<div class="scroll" id="requests"></div></details></section>
+
 <section>
  <div class="line"><h2>Adaptive leaderboards</h2>
  <div class="line"><label>Attempts <select id="windowSize"><option value="0">All adaptive</option><option>500</option><option>100</option><option>50</option><option>20</option></select></label>
@@ -173,6 +190,141 @@ function fishbone(l,chart){
  label(255,height-29,'No gain · '+total,'#e1fff4',15);
  el('bones').append(svg);put('mermaid',chart||lines.join('\n'))
 }
+let traceRows,traceData;
+let pinnedNode;
+function showNode(r){
+ pinnedNode=r.id;
+ const v=r.review||{};
+ const desc=['#'+r.id+' · Book '+r.book+' · '+r.model+' · '+r.helper,
+  r.learning?('Quality '+(r.quality??'–')+' · gain '+r.improvement+' · '+(r.passed?'solved':r.reject_stage||'evaluated')+
+   (r.returned!=null?' · '+r.returned+' returned / '+r.expected+' expected':'')+(r.arm?' · '+r.arm:'')):'Earlier phase',
+  'Incoming card '+(r.card_id?'#'+r.card_id:'–')+' · code base '+(r.base_id?'#'+r.base_id:r.learning?'scaffold':'–')];
+ const credit=traceData.delayed?.[r.id]||[];
+ if(credit.length)desc.push('Learning targets · '+credit.map(c=>'#'+c.id+' ('+(c.age?'lag '+c.age:'direct')+') '+c.target.toFixed(7)).join(' · '));
+ if(v.coder)desc.push('Coder → '+v.coder);
+ if(v.harness)desc.push('Harness → '+v.harness);
+ if(!v.coder&&!v.harness)desc.push('No outgoing request recorded.');
+ put('traceInfo',desc.join('\n'))
+}
+function drawChain(){
+ const root=traceRows.get(+el('target').value);put('diagram','');put('traceInfo','');
+ if(!root)return;
+ showNode(root);
+ const depth=new Map(),edges=[];
+ function visit(r,d){
+  if(d>8||d<=(depth.get(r.id)??-1))return;
+  depth.set(r.id,d);
+  if(d===8)return;
+  for(const key of ['card_id','base_id']){
+   const p=traceRows.get(r[key]);
+   if(p&&p.id<r.id)visit(p,d+1)
+  }
+ }
+ visit(root,0);
+ const columns=Array.from({length:Math.max(...depth.values())+1},()=>[]);
+ for(const [i,d] of depth){
+  columns[d].push(i);
+  for(const key of ['card_id','base_id']){
+   const parent=traceRows.get(i)[key];
+   if(depth.has(parent))edges.push([parent,i,key==='card_id'])
+  }
+ }
+ const w=columns.length*245,h=106*Math.max(...columns.map(c=>c.length))+26;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('aria-label','Code and SIM ancestry, up to eight hops');
+ const positions=new Map();
+ columns.forEach((col,d)=>col.forEach((id,i)=>positions.set(id,[w-221-d*245,h*(i+.5)/col.length])));
+ function add(tag,attrs,text,parent=svg){
+  const node=document.createElementNS(svg.namespaceURI,tag);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  if(text!=null)node.textContent=text;parent.append(node);return node
+ }
+ for(const [from,to,card] of edges){
+  const [a,b]=positions.get(from),[x,y]=positions.get(to),dy=card?-14:14,color=card?'#ffba86':'#7ee4bd';
+  const far=x-a>245,bend=far?(card?9:h-9):null;
+  const path=far?'M'+(a+195)+' '+(b+dy)+' Q'+(a+224)+' '+bend+' '+(a+235)+' '+bend+' H'+(x-32)+' Q'+(x-14)+' '+bend+' '+(x-6)+' '+(y+dy):
+   'M'+(a+195)+' '+(b+dy)+' C'+(a+220)+' '+(b+dy)+' '+(x-28)+' '+(y+dy)+' '+(x-6)+' '+(y+dy);
+  add('path',{d:path,stroke:color,'stroke-width':1.8,'stroke-dasharray':card?'5 3':'none',fill:'none'});
+  add('path',{d:'M'+x+' '+(y+dy)+' l-8 -4 v8 Z',fill:color})
+ }
+ for(const [i,[x,y]] of positions){
+  const r=traceRows.get(i),g=add('g',{role:'button',tabindex:0,style:'cursor:pointer'});
+  add('rect',{x,y:y-39,width:195,height:78,rx:8,fill:r.passed?'#115649':'#203234',stroke:r.improvement?'#7ee4bd':'#476364'},null,g);
+  const label=(v,dy,color)=>add('text',{x:x+9,y:y+dy,fill:color,'font-size':12},v,g);
+  label('#'+i+' · B'+r.book+' · '+r.model,-18,'#ebf4f0');
+  label(r.helper+(r.passed?' · SOLVED':r.improvement?' · +'+r.improvement.toFixed(6):''),4,'#7ee4bd');
+  label(r.review?.coder?'Coder suggestion':r.learning?'Summary card / edit':'Legacy summary',24,'#ffba86');
+  g.onclick=()=>showNode(r);g.onkeydown=e=>{if(e.key==='Enter')showNode(r)}
+ }
+ el('diagram').append(svg);el('diagram').scrollLeft=w
+}
+function destinations(preferred){
+ const mode=el('destination').value;
+ const prev=preferred||+el('target').value;
+ const candidates=[...traceRows.values()].filter(r=>r.learning).reverse().filter(r=>mode==='all'||(r.improvement&&(mode!=='cross'||(r.card_id&&traceRows.get(r.card_id)?.model!==r.model)))).map(r=>({target:r.id}));
+ const t=el('target');
+ t.replaceChildren(...candidates.map(e=>{
+  const r=traceRows.get(e.target);
+  return new Option('#'+r.id+' · B'+r.book+' · '+r.model+' · '+(r.passed?'SOLVED':r.improvement?'+'+r.improvement.toFixed(6):'no gain'),r.id)
+ }));
+ t.value=candidates.find(e=>e.target===prev)?.target||candidates.find(e=>traceRows.get(e.target).passed)?.target||candidates[0]?.target||'';
+ drawChain()
+}
+function ledger(){
+ put('requests','');
+ const filter=el('requestType').value,book=+el('requestBook').value;
+ for(const item of [...traceData.requests].reverse()){
+  if((book&&book!==item.book)||(filter!=='All'&&item.status!==filter))continue;
+  const r=traceRows.get(item.id),a=document.createElement('article'),btn=document.createElement('button');
+  btn.textContent='#'+item.id+' · B'+item.book;
+  btn.onclick=()=>{showNode(r);el('traceInfo').scrollIntoView({block:'center'})};
+  a.append(btn,' '+r.model+' · '+item.status);
+  const text=document.createElement('div');text.textContent=r.review.harness||'No harness text';a.append(text);
+  const note=document.createElement('small');
+  note.textContent='Deliveries '+item.uses+' · '+(item.next?(item.probe_match?'Matching probe':'Different probe')+' #'+item.next:'Awaiting next visit')+
+   (item.branch?' · Hypothesis match #'+item.branch:'')+(item.pass?' · Later pass #'+item.pass:'');
+  if(item.receipt)note.textContent+=' · Check #'+item.receipt.id+' '+item.receipt.check+' = '+item.receipt.observed;
+  a.append(note);
+  for(const id of item.gains){
+   const jump=document.createElement('button');jump.textContent='Gain ↗ #'+id;
+   jump.onclick=()=>{el('destination').value='gain';destinations(id);el('lineage').scrollIntoView()};
+   a.append(' ',jump)
+  }
+  el('requests').append(a)
+ }
+ if(!el('requests').childElementCount)put('requests','No matching requests.')
+}
+function renderLineage(data){
+ const a=data.analytics,t=a?.traces;
+ el('lineageLink').hidden=el('lineage').hidden=!t;
+ if(!t)return;
+ traceRows=new Map([...t.earlier,...a.history].map(r=>[r.id,r]));traceData=t;
+ const delivered=t.links.filter(e=>e.reviewed),gains=delivered.filter(e=>e.gain);
+ put('traceStats',delivered.length+' review deliveries · '+gains.length+' followed by gains · '+gains.filter(e=>e.cross).length+' across models');
+ put('handoffs','');
+ const plain=t.links.filter(e=>!e.reviewed);
+ put('exposure',gains.length+' / '+delivered.length+' after review cards · '+plain.filter(e=>e.gain).length+' / '+plain.length+' after summaries. Retrieval is selective. Short text may include placeholders.');
+ for(const e of [...gains].sort((a,b)=>b.gain-a.gain)){
+  const src=traceRows.get(e.source),dst=traceRows.get(e.target);
+  const tr=row('handoffs',['',src.model,dst.model,src.book+' → '+dst.book,e.gain.toFixed(7),e.suggestion?'Detailed':'Short or missing']);
+  const button=document.createElement('button');button.textContent='#'+e.source+' → #'+e.target;
+  button.onclick=()=>{el('destination').value='gain';destinations(e.target);el('lineage').scrollIntoView()};
+  tr.cells[0].append(button)
+ }
+ const open=t.requests.filter(r=>r.status==='Unverified').length;
+ put('requestStats',t.requests.length+' reviews · '+open+' unverified requests · '+t.requests.filter(r=>r.probe_match).length+' next-probe matches · '+t.requests.filter(r=>r.branch).length+' hypothesis matches');
+ const s=el('requestBook'),book=s.value;
+ s.replaceChildren(new Option('All books',''),...[...new Set(t.requests.map(r=>r.book))].sort((a,b)=>a-b).map(n=>new Option(n,n)));
+ s.value=book||'';
+ put('comparison','Up to eight hops · exposure does not prove adoption. '+(Object.entries(t.trial).map(([arm,v])=>arm+' · '+v.wins+'/'+v.attempts+' wins · gain '+v.gain.toFixed(6)).join(' / ')||'No controlled cooperation trials yet.'));
+ const lastNode=pinnedNode;
+ destinations();ledger();
+ if(!lastNode&&location.hash==='#lineage')el('lineage').scrollIntoView();
+ if(lastNode&&traceRows.has(lastNode))showNode(traceRows.get(lastNode))
+}
+el('destination').onchange=()=>destinations();el('target').onchange=drawChain;
+el('requestBook').onchange=el('requestType').onchange=ledger;
+
 let latestData,reviewLimit=25,renderKey='';
 function renderFeed(){
  const selected=el('reviewBook').value;
@@ -207,15 +359,16 @@ function renderAdaptive(data){
  const key=[data.name,data.total,el('windowSize').value,el('ranking').value].join('|');
  if(key===renderKey)return;
  if(data.name!==latestData?.name){el('reviewBook').value='';reviewLimit=25}
- latestData=data;
+ latestData=data;renderLineage(data);
  const all=data.analytics?.history||data.rows.filter(r=>r.learning);
  const a=all.slice(-Number(el('windowSize').value));
  const credits=new Map(),trace=new Map();
  for(const r of all){
-  const recent=trace.get(r.book)||[];
-  if(r.card_id){recent.unshift(r.card_id);recent.length=Math.min(recent.length,3)}
+  let recent=trace.get(r.book)||[];
+  if(r.card_id&&r.distinct_credit)recent=recent.filter(id=>id!==r.card_id);
+  if(r.card_id||r.arm==='pass'){recent.unshift(r.card_id);recent.length=Math.min(recent.length,3)}
   trace.set(r.book,recent);
-  recent.forEach((id,i)=>credits.set(id,(credits.get(id)||0)+Math.min(1,10*r.improvement)*.6**i))
+  recent.forEach((id,i)=>id&&credits.set(id,(credits.get(id)||0)+Math.min(1,10*r.improvement)*.6**i))
  }
  put('scope',a.length+' of '+l.attempts+' adaptive attempts · #'+a[0]?.id+'–#'+a.at(-1)?.id+
   (data.analytics?.history?' · full archive available':' · live server limited to latest 500 submissions · missing details shown as –'));

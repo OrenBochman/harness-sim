@@ -1,6 +1,7 @@
 """Read-only loopback monitor. Never serve files from the runs directory."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import fcntl
+import sim_links
 from functools import lru_cache
 import json
 import os
@@ -56,6 +57,7 @@ def pool_size(folder, number):
 def research(folder, version):
     """Compact history for the adaptive panels. Refresh after a committed score."""
     fields = ('id book model mutation helper seconds prompt_eval_count eval_count '
+              'learning arm offer_id distinct_credit base_id probe hypothesis returned checks '
               'improvement passed reject_stage ast_key card_id review cause quality '
               'precision recall definition_f1 exact_f1 exact_entries expected').split()
     history, metrics = [], {}
@@ -69,12 +71,12 @@ def research(folder, version):
             if r['mutation'] == 'diverse':
                 item['pool'] = pool_size(folder,r['id'])
             history.append(item)
-    return history, metrics
+    return history, metrics, sim_links.lineage(history,metrics)
 
 
 def analytics(folder, progress):
     version = (folder/'scores.jsonl').stat().st_mtime_ns
-    history, metrics = research(folder, version)
+    history, metrics, traces = research(folder, version)
     baselines = {r['book']:r for r in records(folder/'baselines.jsonl')}
     best = {}
     for n, ref in progress['learning']['incumbents'].items():
@@ -85,7 +87,7 @@ def analytics(folder, progress):
     transfers = [{k:r[k] for k in ('source','book','passed')}
                  for r in records(folder/'transfers.jsonl')]
     chart = read(folder/'hypotheses.md').partition('```mermaid')[2].partition('```')[0].strip()
-    return dict(history=history, best=best, transfers=transfers, chart=chart)
+    return dict(traces=traces, history=history, best=best, transfers=transfers, chart=chart)
 
 
 def active_study(folder):

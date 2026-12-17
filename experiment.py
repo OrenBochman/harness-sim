@@ -79,6 +79,10 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest='action', required=True)
     run = sub.add_parser('run', help='Launch a trial and live dashboard')
+    lab = sub.add_parser('ddpp', help='Run an isolated token-level synthetic filter benchmark')
+    lab.add_argument('--budget',type=int,default=12,help='Candidate masks per synthetic book')
+    lab.add_argument('--seeds',type=int,default=10)
+    lab.add_argument('--model',help='Optional Ollama model for cached next-token probabilities')
     watch = sub.add_parser('watch', help='Browse local results until Ctrl-C')
     meta = sub.add_parser('meta', help='Continuous multi-book harness experiment')
     meta.add_argument('--books', default='all', help='all or comma-separated book numbers')
@@ -87,6 +91,8 @@ def main():
     meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
     meta.add_argument('--portfolio', action='store_true',
                       help='New study only: add a diverse SIM retrieval arm')
+    meta.add_argument('--collaboration', choices=('trial','off'),
+                      help='Compare targeted cross-model SIM requests with independent edits')
     meta.add_argument('--learn',action='store_true',help='Enable incumbent-based adaptive function search')
     meta.add_argument('--restart-ollama',action='store_true',help='Try systemd recovery after repeated outages')
     meta.add_argument('--embed-model',help='Optional local Ollama model for batched SIM embeddings')
@@ -106,6 +112,12 @@ def main():
     run.add_argument('--attempts', type=int, default=8, help='Attempts per model (default 8)')
     run.add_argument('--no-web', action='store_true')
     args = cli.parse_args()
+    if args.action=='ddpp':
+        import ddpp
+        try:
+            return ddpp.benchmark(args,dashboard.ROOT/'ddpp'/datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
+        except (ValueError,OSError) as exc:
+            cli.error(str(exc))
     if not 0 <= args.port <= 65535:
         cli.error('Invalid port')
     if args.action == 'meta':

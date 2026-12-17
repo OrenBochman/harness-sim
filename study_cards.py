@@ -24,6 +24,8 @@ def parse_review(answer, role):
         name,_,value = line.partition('=')
         fields[name.strip().lower()] = ' '.join(value.split())[:140]
     result = dict(probe=fields.get('probe') if fields.get('probe') in L.PROBES else 'boundaries')
+    if fields.get('check') in ('missing','extra','wrong_text','duplicates','order_ok'):
+        result['check'] = fields['check']
     for name in ('hypothesis','coder','harness'):
         result[name] = fields.get(name,'')
     if fields.get('action') in ('add','split') and fields.get('helper') in L.ROLES:
@@ -37,8 +39,10 @@ def review_prompt(book, cause, role, outcome, probe, move):
     return (f'Book {book}. Hypothesis: {cause}. Edited {role}. {outcome}. '
             f'Anonymous structural probe: {probe}. Propose {move} using evidence only. '
             'Use short text, one field per line. No code. '
-            'hypothesis=likely structural cause\ncoder=one concrete fix\n'
-            'harness=one regression check\naction=add or split\nhelper='+
+            'Specify a concrete fix and a regression example. Fill each key with your answer. '
+            'Keys: hypothesis=, coder=, harness=. Append one answer per key. Then select:\n'
+            'check=missing or extra or wrong_text or duplicates or order_ok\n'
+            'action=add or split\nhelper='+
             ' or '.join(L.ROLES)+'\nprobe=links or boundaries or containers')
 
 
@@ -64,7 +68,10 @@ class Cards:
         n,i = r['book'],r['id']
         if r.get('learning'):
             source = r.get('card_id')
-            if source:
+            # A withheld recommendation must not receive immediate card credit.
+            if source and r.get('distinct_credit'):
+                self.trace[n] = [(j,k) for j,k in self.trace[n] if k!=source]
+            if source or r.get('arm')=='pass':
                 self.trace[n].append((i,source))
             # Eligibility trace for the three latest retrieved cards on this book.
             self.trace[n] = self.trace[n][-3:]

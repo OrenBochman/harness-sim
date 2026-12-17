@@ -435,7 +435,9 @@ def run(args, monitor):
                           seconds=args.block_seconds,mode='continuous')
         if args.functions:
             config.update(functions=True,mode='function edits')
-        if getattr(args,'learn',False):
+        if getattr(args,'collaboration',None):
+            config['collaboration'] = args.collaboration
+        if getattr(args,'learn',False) or getattr(args,'collaboration',None)=='trial':
             config.update(learn=True,functions=True,mode='adaptive edits')
         if getattr(args,'embed_model',None):
             config['embedding'] = args.embed_model

@@ -270,3 +270,92 @@ requested port was already in use.
   after gains and every fourth stall. Select an attempt to inspect its incoming
   memory. A review without a parsed request is marked explicitly. The feed
   is independent of the ranking window.
+
+## SIM lineage and the request ledger
+
+In the adaptive monitor, select **SIM lineage**. Pick a destination and click
+a node to see its incoming card, incumbent code parent and outgoing review.
+Solid edges follow code. Dashed edges follow the card chosen for the prompt.
+The diagram shows up to eight hops. The credit list separately reconstructs
+the direct and lagged learning targets. Historical targets can include the
+same card repeatedly. A delivery means the prompt included a compact card
+(up to 360 characters). It cannot establish that a particular sentence was
+visible in full or that a model acted because of it.
+
+The ledger lists each outgoing review, retrievable by book and status.
+Short text and common placeholders are marked for clarification by a heuristic.
+The next probe may match by default. Branch matches require the same book,
+symptom, label and helper. Neither is proof of a new test. New reviews may
+request an allowlisted diagnostic. A receipt reports its observed value at
+the first later full evaluation on that book. Free text is never executed.
+A receipt or later full pass leaves the original free-text request unverified.
+
+### A controlled cooperation trial
+
+At the next planned pause, opt in with
+
+```sh
+./experiment meta --resume --collaboration trial --open
+```
+
+This setting persists. Use `--collaboration off` on a later resume to disable
+it. The study chooses book, helper, strategy and model first. An eligible
+offer comes from a different model on this book, targets the selected helper
+and has a nontrivial coder request. There is a four-delivery limit per offer.
+With no match, ordinary retrieval continues outside the trial.
+
+- **Cooperate** sends the targeted request to the coder.
+- **Pass** withholds that request and the ordinary SIM card for this edit.
+  The agent still has incumbent code, probes and shared policy history.
+
+Each symptom has separate Beta(1,1) win models for these arms. A win requires
+an actual quality increase. Thompson sampling decides 70% of assignments,
+with a fair coin for the other 30%. There is no reward for merely acknowledging
+a request. Both arms log offer_id and arm. Only a delivered card gets card_id.
+Repeated card IDs are removed before updating the three-slot trace in trial
+mode. The existing run continues its original policy until deliberately resumed.
+The dashboard reports observed wins and gain. These adaptive counts alone
+cannot estimate causal effects without accounting for assignment and book mix.
+
+## Token-level diversity lab
+
+Run from the project root. No books or live study checkpoints are opened.
+
+```sh
+./experiment ddpp --seeds 25 --budget 12
+./experiment ddpp --seeds 25 --budget 12 --model robit/ornith:9b
+```
+
+The first command is offline. The second requests one token per unseen prefix
+from local Ollama and can compete with an active study for the GPU. Use it
+when the GPU is free. Both log results under experiments/runs/ddpp/ in a
+separate timestamped directory. distribution.json contains the prior and
+request counts. results.jsonl contains one observation per arm, seed and
+synthetic book.
+
+This is a constrained decoding prototype. Each program is a six-bit sequence
+that turns rejection rules on or off for blank words, empty definitions,
+previously seen pairs, index pages, link-only entries and missing headings.
+Training checks single faults and a clean example. Held-out checks combine
+two or three faults. A solve matches all training cases. Four synthetic books
+share overlapping policies. Repeated seeds resample those same four tasks.
+
+The offline prior is hand-written. Ollama mode renormalizes legal bits in the
+top 16 token alternatives and caches by prefix across arms. With two legal
+bits the full tree has at most 63 nonterminal prefixes. The benchmark never
+executes generated Python. It tests short token sequences, not unconstrained
+parser generation or a trained deep kernel.
+
+- sample and noisy beam are controls. Walk uses Metropolis moves.
+- dpp selects up to three continuations per depth using greedy determinant
+  maximization on quality-weighted position and bigram features.
+- bucket quantizes log probability before randomized DPP selection.
+  diverse-beam penalizes repeated next tokens within the beam.
+- nudge discounts a sharpened prior. repel penalizes prefixes shared with
+  previous non-improvements. spin adds incumbent attraction. multi-spin
+  adds attraction to solutions on preceding books within the same seed.
+- fuzz favors flips at positions implicated in failing synthetic edge cases.
+
+Each arm gets the same number of evaluated masks, including repeats. Search
+expansion counts can differ. Wall-clock time includes cache misses and should
+not be compared directly between arms in Ollama mode.
