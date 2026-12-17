@@ -79,6 +79,10 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest='action', required=True)
     run = sub.add_parser('run', help='Launch a trial and live dashboard')
+    mutation = sub.add_parser('mutate', help='Probe saved winning parsers without model calls')
+    mutation.add_argument('--books',default='10,14',help='Comma-separated solved book IDs')
+    mutation.add_argument('--limit',type=int,default=0,help='Maximum mutations per book, 0 for all')
+    mutation.add_argument('--resume',action='store_true',help='Continue the pinned mutation plan')
     lab = sub.add_parser('ddpp', help='Run an isolated token-level synthetic filter benchmark')
     lab.add_argument('--budget',type=int,default=12,help='Candidate masks per synthetic book')
     lab.add_argument('--seeds',type=int,default=10)
@@ -116,6 +120,18 @@ def main():
     run.add_argument('--attempts', type=int, default=8, help='Attempts per model (default 8)')
     run.add_argument('--no-web', action='store_true')
     args = cli.parse_args()
+    if args.action=='mutate':
+        import mutation_trial
+        if args.limit<0 or not all(n.isdecimal() for n in args.books.split(',')):
+            cli.error('Use numeric book IDs and a nonnegative limit')
+        try:
+            return mutation_trial.run(args)
+        except BlockingIOError:
+            cli.error('A mutation experiment is already running')
+        except Exception as exc:
+            detail = str(exc) if isinstance(exc,ValueError) and str(exc).startswith(
+                ('Book ', 'No saved ', 'Isolated runner')) else type(exc).__name__
+            cli.error(f'Mutation experiment stopped · {detail}')
     if args.action=='ddpp':
         import ddpp
         try:

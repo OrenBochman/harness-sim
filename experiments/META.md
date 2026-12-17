@@ -469,3 +469,47 @@ match the recorded vector. Each feature's weight times its normalized value
 is divided among its source occurrences. The feature groups and the lines
 each sum to the model estimate. This explains prediction arithmetic. There
 is no instrumentation of execution frequency or causal line-level reward.
+
+## Mutation-only sensitivity study
+
+Run the following in a separate terminal from the repository root while the
+meta study continues. The initial run pins the two saved winners, book and
+reference identities, and ordered mutation hashes.
+
+```sh
+./experiment mutate --books 10,14
+```
+
+Use Ctrl-C to pause, then `./experiment mutate --resume` to continue the latest
+mutation study. A new run with `--limit 5` tries up to five edits per book,
+rotating across functions. The default is all distinct variants. Follow the
+log with `tail -F experiments/runs/mutations/latest/run.log`.
+
+Open **Sensitivity** on the updated monitor. If the current server predates
+this feature, use `./experiment watch --port 8769 --open` in a separate terminal.
+The viewer shows the latest mutation run for the selected meta study when
+the two study IDs match. It refreshes independently of completed meta attempts.
+
+Before scoring a book, the unmodified parser must reproduce its pinned reference
+exactly. The runner makes a single AST change to the winner for each variant,
+deduplicates by AST hash and executes the entire book in the existing isolated
+worker. Operators include forcing conditions, changing comparison boundaries,
+switching Boolean logic, moving offsets, changing separators, omitting selectors
+and disabling collection updates. The experiment runs sequentially, uses no
+model calls and does not promote candidates, train the critic or update SIM.
+It shares CPU, memory and disk with other processes.
+
+Choose a function, source line or single edit. Cells show the mean signed
+change from the unmodified winner in percentage points, except for the raw
+exact-pair count. Full pass measures exact ordered agreement. A zero means
+no measured change on these inputs. Runtime failures count separately and
+never enter the averages. Each row opens the source location, operation,
+elapsed time and checks for its edits. A large loss shows dependence on that
+code under these interventions. It does not imply a defect or prove that
+another edit at the same site will improve an unsolved book.
+
+The private folder under experiments/runs/mutations contains manifest.json
+with pinned generated code, results.jsonl with per-intervention measurements,
+run.log and the dashboard's snapshot.json. No book text or extracted rows
+are saved by this study. The separate mutation lock and latest link never
+replace the main experiment's checkpoint or latest link.

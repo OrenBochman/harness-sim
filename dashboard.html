@@ -48,14 +48,33 @@ nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-
 #vplot svg{width:100%;display:block;margin:10px 0;background:#10191b;border-radius:8px}
 #vplot circle{cursor:pointer}#vplot circle:hover{stroke:white;stroke-width:3}
 #values select{max-width:min(72vw,360px)}
+#mutations{scroll-margin-top:12px}#mutLegend,#mutations #mutFocus{margin-top:16px}
+.lossScale{display:inline-block;width:86px;height:10px;background:linear-gradient(to right,#1c302f,#b84531)}
+#mutRows tr{cursor:pointer}#mutRows button{color:#94e7d1;padding:5px 8px}#mutRows .selected td:first-child{background:#31534f}
+#mutItems pre{margin:6px 0;background:#10191a;padding:6px 10px}#mutItems{max-height:255px;margin-bottom:12px}
 </style>
 <header><h1><b>SIM</b> / Experiment monitor</h1><select id="runs" aria-label="Run"></select></header>
 <section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small></div>
 <progress id="bar" value="0" max="1"></progress>
 <details id="overview" open><summary>Model summary · all phases in recent history</summary><div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></details></section>
 <section id="study" hidden style="margin-top:16px"><h2>Harness study</h2>
-<div class="line"><div id="coverage"></div><nav id="jump" hidden><a id="valueLink" href="#values">Code value</a><a id="lineageLink" href="#lineage">SIM lineage</a><a href="#byModel">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
+<div class="line"><div id="coverage"></div><nav id="jump" hidden><a id="mutLink" href="#mutations">Sensitivity</a><a id="valueLink" href="#values">Code value</a><a id="lineageLink" href="#lineage">SIM lineage</a><a href="#byModel">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
 <div id="adaptive" hidden>
+<section id="mutations" hidden>
+<div class="line"><h2>Mutation sensitivity</h2><small id="mutStatus"></small></div>
+<div id="mutEmpty"><p>Run a separate experiment on the winning parsers. This page updates as each variant finishes.</p><pre>./experiment mutate --books 10,14</pre></div>
+<div id="mutContent" hidden>
+<div class="line"><small id="mutBase"></small>
+<div class="line"><label>Book <select id="mutBook"></select></label>
+<label>Group by <select id="mutGroup"><option value="helper">Function</option><option value="line">Source line</option><option value="site">Single edit</option></select></label>
+<label>Metric <select id="mutSort"><option value="quality">Quality</option><option value="exact_entries">Exact pairs</option><option value="precision">Precision</option><option value="recall">Recall</option><option value="definition_f1">Definition F1</option><option value="exact_f1">Exact F1</option><option value="passed">Full pass</option></select></label></div></div>
+<div class="line" id="mutLegend"><small>Mean change from the passing parser · percentage points except exact pair counts</small>
+<small><span class="lossScale"></span> larger loss &nbsp; · &nbsp; – unavailable</small></div>
+<div class="scroll board" id="mutTable"><table><thead><tr><th>Book / site</th><th>Scored</th><th>Errors</th><th>Precision</th><th>Recall</th><th>Def. F1</th><th>Exact F1</th><th>Quality</th><th>Exact pairs</th><th>Full pass</th></tr></thead><tbody id="mutRows"></tbody></table></div>
+<small>Choose a row to inspect individual edits. Errors are excluded from means. Strong effects show sensitivity on these inputs, not evidence that the original code was defective.</small>
+<h2 id="mutFocus"></h2><div id="mutItems" class="scroll"></div>
+<small id="mutPath"></small>
+</div></section>
 <section id="values" hidden>
 <div class="line"><h2>Code value</h2><div class="line">
 <label>Helper <select id="vrole"></select></label>
@@ -575,6 +594,92 @@ el('vrole').onchange=()=>{
 };
 el('vtime').onchange=explainValue;
 
+let mutKey='',mutSelection='',mutState=null;
+const mutKeys=['precision','recall','definition_f1','exact_f1','quality','exact_entries','passed'];
+function mutFormat(k,d){
+ if(d==null)return '–';
+ const n=k==='exact_entries'?d:100*d;
+ if(!n)return '0';
+ const digits=Math.abs(n)<.01?5:2;
+ return (n>0?'+':'')+Number(n.toFixed(digits)).toLocaleString('en-US',{maximumFractionDigits:digits})
+}
+function mutationDetails(group){
+ mutSelection=group.name;
+ for(const tr of el('mutRows').rows)tr.classList.toggle('selected',tr.dataset.key===mutSelection);
+ put('mutFocus',group.name+' · '+group.items.length+' interventions');
+ put('mutItems','');
+ for(const r of group.items){
+  const item=document.createElement('article'),title=document.createElement('strong'),code=document.createElement('pre'),result=document.createElement('div');
+  title.textContent='L'+r.line+' · column '+r.column+' · '+r.op+' · '+r.seconds.toFixed(2)+'s';
+  code.textContent=r.line_text||'';
+  if(r.error){
+   result.className='warn';result.textContent='Unscored · '+r.error
+  }else{
+   const c=r.checks;
+   result.textContent='Exact '+r.values.exact_entries+' ('+mutFormat('exact_entries',r.delta.exact_entries)+') · missing '+c.missing+' · extra '+c.extra+' · duplicates '+c.duplicates+
+    ' · wrong text '+c.wrong_text+' · whitespace '+c.whitespace_only+' · order '+(c.order_ok?'preserved':'changed')+
+    ' · quality Δ '+mutFormat('quality',r.delta.quality)+' pp'
+  }
+  item.append(title,code,result);el('mutItems').append(item)
+ }
+}
+function drawMutations(){
+ const bucket=new Map(),book=el('mutBook').value,by=el('mutGroup').value,key=el('mutSort').value;
+ for(const r of mutState.rows){
+  if(book&&String(r.book)!==book)continue;
+  let name='B'+r.book+' / '+r.helper;
+  if(by!=='helper')name+=' · L'+r.line;
+  if(by==='site')name+=':'+r.column+' · '+r.op+' · '+r.key.slice(0,6);
+  if(!bucket.has(name))bucket.set(name,{name,items:[]});
+  bucket.get(name).items.push(r)
+ }
+ const groups=[...bucket.values()];
+ for(const g of groups){
+  const valid=g.items.filter(r=>r.delta);
+  g.n=valid.length;g.mean={};
+  for(const k of mutKeys)g.mean[k]=g.n?valid.reduce((n,r)=>n+r.delta[k],0)/g.n:null;
+  g.items.sort((a,b)=>(a.delta?.[key]??Infinity)-(b.delta?.[key]??Infinity))
+ }
+ groups.sort((a,b)=>(a.mean[key]??Infinity)-(b.mean[key]??Infinity));
+ put('mutRows','');
+ for(const g of groups){
+  const tr=row('mutRows',['',g.n,g.items.length-g.n,...mutKeys.map(k=>mutFormat(k,g.mean[k]))]);
+  tr.dataset.key=g.name;
+  const button=document.createElement('button');button.textContent=g.name;tr.cells[0].append(button);
+  tr.onclick=()=>mutationDetails(g);
+  mutKeys.forEach((k,i)=>{
+   const d=g.mean[k],td=tr.cells[i+3];
+   if(d==null)return;
+   const denom=k==='exact_entries'?mutState.baseline[g.items[0].book].values.exact_entries:1;
+   const intensity=Math.min(1,Math.sqrt(Math.abs(d)/Math.max(1,denom)));
+   td.style.backgroundColor=d===0?'#1c302f':'rgba('+(d<0?'225,86,57':'35,189,145')+','+(.18+.55*intensity)+')';
+   td.title='Mean Δ '+(k==='exact_entries'?d.toFixed(4):(100*d).toFixed(7)+' pp')+' · '+g.n+' scored'
+  })
+ }
+ if(groups.length)mutationDetails(groups.find(g=>g.name===mutSelection)||groups[0]);
+ else{put('mutFocus','Waiting for results');put('mutItems','')}
+}
+function renderMutations(data){
+ const present=data.meta.meta&&data.analytics&&'mutations' in data.analytics;
+ el('mutations').hidden=el('mutLink').hidden=!present;
+ if(!present)return;
+ const state=data.analytics.mutations,first=!mutKey;
+ const key=[data.name,state?.name,state?.status,state?.rows.length,Object.keys(state?.baseline||{}).length].join('/');
+ if(key===mutKey)return;
+ mutKey=key;mutState=state;
+ el('mutEmpty').hidden=!!state;el('mutContent').hidden=!state;
+ if(first&&location.hash==='#mutations')el('mutations').scrollIntoView();
+ if(!state){put('mutStatus','No run yet');return}
+ const books=Object.keys(state.baseline),select=el('mutBook'),chosen=select.value;
+ select.replaceChildren(new Option('All books',''),...books.map(n=>new Option('Book '+n,n)));
+ select.value=books.includes(chosen)?chosen:'';
+ put('mutStatus',state.status+' · '+state.rows.length+' / '+state.total+' edits · '+state.rows.filter(r=>r.error).length+' errors');
+ put('mutBase',books.map(n=>'B'+n+' · '+state.baseline[n].values.exact_entries+' exact · '+state.baseline[n].winner).join('   /   ')||'Checking baseline…');
+ put('mutPath','experiments/runs/mutations/'+state.name+'/');
+ drawMutations()
+}
+for(const id of ['mutBook','mutGroup','mutSort'])el(id).onchange=()=>{mutSelection='';drawMutations()};
+
 async function update(){
  if(busy)return;busy=true;
  try{
@@ -607,7 +712,7 @@ async function update(){
  put('methods','Model summary and attempt log · latest 500 submissions across phases · skipped books '+((p.skipped||[]).join(', ')||'none'));
  }
  put('models','');put('history','');
- renderAdaptive(data);renderValues(data);
+ renderAdaptive(data);renderValues(data);renderMutations(data);
  const active=rows.find(r=>r.id===current)||data.analytics?.history?.find(r=>r.id===current);
  put('message','SIM memory · #'+current+(active?' · '+active.model:''));
  const changed=rows.filter(r=>r.switched), prompts=rows.filter(r=>r.policy_changed&&!r.switched);

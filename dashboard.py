@@ -108,6 +108,25 @@ def active_study(folder):
     return False
 
 
+def mutation_snapshot(folder):
+    root = ROOT/'mutations'
+    current = (root/'latest').resolve()
+    if root.is_symlink() or current.parent!=root.resolve():
+        return None
+    state = json.loads(read(current/'snapshot.json') or '{}')
+    if state.get('study')!=folder.name:
+        return None
+    if state.get('status')=='Running' and (root/'.lock').is_file():
+        with (root/'.lock').open('rb') as lock:
+            try:
+                fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+                state['status'] = 'Interrupted'
+            except BlockingIOError:
+                pass
+    state.pop('pid',None)
+    return state
+
+
 def snapshot(name='', number='', value=''):
     folders = sorted((d for d in ROOT.glob('*') if not d.is_symlink() and d.is_dir()
                       and ((d/'run.json').is_file() or (d/'initial.txt').is_file() and (d/'scores.jsonl').is_file())),
@@ -157,6 +176,8 @@ def snapshot(name='', number='', value=''):
         notes = read(folder/f'{current}.notes.txt')
     selection = int(value) if value.isdecimal() and len(value)<10 else None
     extra = analytics(folder,progress,selection) if progress.get('learning',{}).get('attempts') else {}
+    if meta.get('meta'):
+        extra['mutations'] = mutation_snapshot(folder)
     return dict(analytics=extra,progress=progress,runs=[d.name for d in folders], name=folder.name, status=status, total=total,
                 meta=meta, rows=rows, current=current, notes=notes,
                 log=tail(folder/'run.log',8))
