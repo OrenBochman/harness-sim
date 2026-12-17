@@ -63,6 +63,12 @@ nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-
  <div class="scroll board"><table id="byModel"></table></div>
  <div class="scroll board"><table id="byStrategy"></table></div>
  <small id="pool"></small>
+ <div id="tokenPanel" hidden>
+ <h2>Parser token trial</h2>
+ <small id="tokenScope"></small>
+ <div class="scroll board"><table><thead><tr><th>Arm</th><th>Attempts</th><th>Changed</th><th>No probs</th><th>Wins</th><th>Gain</th><th>Cooperate wins / tries</th><th>Pass wins / tries</th><th>Ordinary wins / tries</th></tr></thead><tbody id="tokenBoard"></tbody></table></div>
+ <small>Changed counts actual token substitutions. Other attempts include the control, unchanged drafts and aborted generations. Wins include all assigned attempts.</small>
+ </div>
  <details><summary>How to read the rankings</summary>
  <p>A win improves the book’s incumbent. Gain sums those quality increases on a 0–1 scale per book. Time includes loading, generation, checks and reviews. Tokens combine recorded input and output.</p>
  <p>New AST is the share of attempts with a new candidate. Valid is the share completing evaluation without rejection. First solves count direct winners. Transfer counts successful target books from those winners. SIM credit sums learning targets for cards created in this window. Each improvement contributes min(1, 10 × gain), discounted by 0.6 per older retrieval across the three latest cards for that book. It measures association, not causality.</p>
@@ -97,7 +103,7 @@ function row(id,values){
 }
 const percent=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'–';
 const count=x=>x.toLocaleString();
-const strategyName=s=>({minimal:'Minimal',creative:'Creative',random:'Random',diverse:'DPP'}[s]||s);
+const strategyName=s=>({minimal:'Minimal',creative:'Creative',random:'Random',diverse:'DPP',draft:'Draft control',spin:'Spin-glass','multi-spin':'Multibook spin',fuzz:'Fuzz'}[s]||s);
 function cellRow(parent,items){
  const tr=parent.insertRow();
  for(const item of items)tr.insertCell().textContent=item;
@@ -377,6 +383,18 @@ function renderAdaptive(data){
  const dpp=a.filter(r=>r.mutation==='diverse'),known=dpp.filter(r=>Number.isInteger(r.pool));
  put('pool',known.length?'DPP · '+known.filter(r=>r.pool>=2).length+' of '+known.length+' attempts had multiple eligible candidates · mean pool '+(known.reduce((n,r)=>n+r.pool,0)/known.length).toFixed(2):
   dpp.length?'DPP pool sizes require the full archive monitor.':'No DPP attempts in this window.');
+ const details=data.analytics?.history?.some(r=>r.token_trial)?a:data.rows.slice(-Number(el('windowSize').value));
+ const tokenRows=details.filter(r=>r.token_trial);
+ el('tokenPanel').hidden=!tokenRows.length;
+ put('tokenBoard','');
+ put('tokenScope',tokenRows.length+' assigned attempts in view · '+tokenRows.filter(r=>r.token_trial.peers?.length).length+' with cross-book guidance');
+ for(const kind of ['draft','spin','multi-spin','fuzz']){
+  const group=tokenRows.filter(r=>r.mutation===kind);
+  const split=arm=>{const g=group.filter(r=>r.arm===arm);return g.filter(r=>r.improvement>0).length+' / '+g.length};
+  row('tokenBoard',[strategyName(kind),group.length,group.filter(r=>r.token_trial.change).length,
+   group.filter(r=>!r.token_trial.positions).length,group.filter(r=>r.improvement>0).length,
+   group.reduce((s,r)=>s+r.improvement,0).toFixed(6),split('cooperate'),split('pass'),split('ordinary')])
+ }
  const books=[...new Set([...Object.keys(l.incumbents),...Object.keys(p.winners||{}),...all.map(r=>String(r.book))])].sort((a,b)=>a-b);
  const select=el('reviewBook'),chosen=select.value;
  select.replaceChildren(new Option('All books',''),...books.map(n=>new Option('Book '+n,n)));

@@ -9,6 +9,7 @@ from urllib.error import URLError
 import function_edits as edits
 import learning as L
 from sim_links import Collaboration
+from parser_tokens import TokenTrial
 from meta_memory import read, records
 import meta_trial as meta
 import sim_trial as sim
@@ -25,7 +26,7 @@ def add_usage(total, usage):
     for field in ('prompt_eval_count','eval_count','load_duration','total_duration'):
         total[field] += usage.get(field) or 0
     total['repeat_aborts'] += usage.get('repeat_aborts',0)
-    total['calls'] += 1 + usage.get('repeat_aborts',0)
+    total['calls'] += 1 + usage.get('repeat_aborts',0) + int(usage.get('probability_rejected',False))
 
 
 def generate(model,text,seed,temp,limit,usage):
@@ -34,21 +35,38 @@ def generate(model,text,seed,temp,limit,usage):
     return answer,metrics.get('done_reason','stop')
 
 
-def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy, usage):
+def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy, usage, token_context=None):
     """Draw up to three candidates. Never run identical assembled code twice."""
     candidates, rejects, draws = [], Counter(), []
     pool = set()
-    for j in range(3):
+    for j in range(1 if token_context else 3):
         t = min(1.1,temp+.12*j)
         request = prompt
         if j:
             request += '\nTry a different algorithm. Repeating the original or previous edit fails.'
         previous = usage['repeat_aborts']
-        answer, stop = generate(model,request,seed+j,t,320,usage)
-        raw,_ = sim.candidate(answer)
+        if token_context:
+            trial, winners, cause = token_context
+            answer,metrics = sim.generate(model,request,seed,t,320,logprobs=True)
+            add_usage(usage,metrics)
+            stop = metrics.get('done_reason','stop')
+            rows = metrics.get('logprobs') or []
+            if stop in ('length','repeat_limit'):
+                raw,_ = sim.candidate(answer)
+                info = dict(positions=len(rows),pool=0,fallback=stop)
+            else:
+                raw,info = trial.select(answer,rows,role,parts,book,winners,cause,
+                                        strategy,seed,seen)
+            if metrics.get('probability_rejected'):
+                info['fallback'] = 'probabilities unsupported'
+        else:
+            answer, stop = generate(model,request,seed+j,t,320,usage)
+            raw,_ = sim.candidate(answer)
         code, fixes = sim.fix_joins(raw)
         edit = edits.replacement(role,code)
         draw = dict(temperature=t,seed=seed+j,stop=stop,raw=raw)
+        if token_context:
+            draw.update(token_trial=info,draft=answer)
         draws.append(draw)
         if usage['repeat_aborts'] > previous:
             draw['repeat_aborts'] = usage['repeat_aborts'] - previous
@@ -82,6 +100,8 @@ class Research:
         self.study = study
         self.policy = L.Policy()
         self.team = Collaboration()
+        self.tokens = TokenTrial(study.folder)
+        self.token_mode = study.config.get('parser_tokens')=='trial'
         self.cards = Cards(study.folder,study.config.get('embedding'),self.policy)
         self.best, self.seen, self.probes = {},set(),{}
         self.transfers = {}
@@ -127,6 +147,7 @@ class Research:
         live = r.get('learning')
         if live:
             self.team.observe(r)
+            self.tokens.observe(r)
             self.attempts += 1
             if r.get('ast_key'):
                 self.contracts[r['helper']] += 1
@@ -160,7 +181,7 @@ class Research:
             self.best[n] = dict(r,score=score)
 
     def summary(self):
-        return dict(attempts=self.attempts,contract_runs=self.contracts,untested_helpers=sorted(set(L.ROLES)-set(self.contracts)),avoided=dict(self.totals),cards=len(self.cards.cards),embedded=len(self.cards.dense),
+        return dict(attempts=self.attempts,token_results=dict(self.tokens.results),contract_runs=self.contracts,untested_helpers=sorted(set(L.ROLES)-set(self.contracts)),avoided=dict(self.totals),cards=len(self.cards.cards),embedded=len(self.cards.dense),
                     models=self.models,transfer_tests=len(self.transfers),
                     transfer_passes=sum(self.transfers.values()),
                     tests=dict(self.policy.tests),causes=dict(self.policy.causes),
@@ -249,6 +270,11 @@ class Research:
         rng = random.Random(i+42)
         role,strategy,cause,hypothesis = self.policy.choose(n,current,rng)
         model,block = self.choose_model(role,rng)
+        token_context = None
+        prompt_strategy = strategy
+        if self.token_mode:
+            token_context = self.tokens,s.winners,cause
+            strategy = self.tokens.arm(model)
         temp = L.temperature(self.policy.stale[n])
         usage = Counter()
         if block != self.block and self.attempts-self.last_batch >= 32:
@@ -277,7 +303,7 @@ class Research:
             note += f"Untrusted SIM suggestion #{card['id']}: {card['text']}\n"
         if advice:
             note += f"Previously useful AST features: {advice}\n"
-        if strategy!='minimal':
+        if prompt_strategy!='minimal':
             note += 'Stagnating. Try a structurally different, creative repair.\n'
         note += 'Current code:\n'+'\n'.join(parts.values())
         prompt = ('Repair ONE helper in a parser. Labels start groups until next headword or '
@@ -292,9 +318,14 @@ class Research:
         def event(stage, **values):
             print(json.dumps(dict(id=i,book=n,model=model,stage=stage,**values)),file=events)
         event('plan',arm=arm,offer_id=offer,helper=role,temperature=temp,strategy=strategy,base_id=current['id'])
-        s.report(f'#{i} · B{n} · {model} · {role} · {strategy} T={temp:.2f} · {cause}')
+        s.report(f'#{i} · B{n} · {model} · {role} · {strategy} T={temp:.2f} · {cause} · {arm}')
         chosen,draws,rejections = propose(model,prompt,role,parts,self.policy,self.seen,n,
-                                          1000+4*i,temp,strategy,usage)
+                                          1000+4*i,temp,strategy,usage,token_context)
+        token_info = draws[0].get('token_trial')
+        if token_info:
+            outcome = token_info.get('fallback') or ('mutated' if 'change' in token_info else 'control')
+            s.report(f"#{i} · {strategy} · {token_info['positions']} token positions · "
+                     f"{token_info['pool']} eligible · {outcome}")
         if usage['repeat_aborts']:
             s.report(f"#{i} · token repeat limit ×{usage['repeat_aborts']} · resampled locally")
         meta.save(stem.with_suffix('.draws.json'),draws)
@@ -346,6 +377,7 @@ class Research:
         load = usage['load_duration']/1e9
         result['duplicate'] = error=='duplicate AST'
         r = dict(**result,**usage,id=i,book=n,model=model,attempt=i,block=block,
+                 token_trial=token_info,prompt_strategy=prompt_strategy,
                  distinct_credit=s.config.get('collaboration')=='trial',
                  arm=arm,offer_id=offer,learning=True,policy=role+' / '+strategy,strategy='value',helper=role,
                  method='cards',helper_source=current['id'],base_id=current['id'],

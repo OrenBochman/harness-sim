@@ -137,13 +137,13 @@ def candidate(answer):
     return code, ' '.join(idea.split())[:72]
 
 
-def generate(model, text, seed, temp, limit=560):
+def generate(model, text, seed, temp, limit=560, *, logprobs=False):
     repeats = 0
     think = False if model.startswith(('gemma4', 'qwen3.5', ORNITH)) else None
     for retry in range(3):
         try:
             answer, usage = trial.request(text, seed + repeats, temp, model=model,
-                                          limit=limit, think=think)
+                                          limit=limit, think=think, **(dict(logprobs=True) if logprobs else {}))
             if repeats:
                 usage.update(repeat_aborts=repeats, effective_seed=seed + repeats)
             return answer, usage
@@ -151,7 +151,14 @@ def generate(model, text, seed, temp, limit=560):
             if isinstance(exc, HTTPError):
                 # A decoding loop is specific to this sample. Restarting the
                 # daemon and replaying the same seed reproduces the failure.
-                if exc.code == 500 and b'token repeat limit reached' in exc.read(4096).lower():
+                message = exc.read(4096).lower() if exc.code==500 or logprobs else b''
+                if (logprobs and exc.code in (400,422,500)
+                        and (b'logprob' in message or b'log prob' in message)):
+                    answer,usage = generate(model,text,seed+repeats,temp,limit)
+                    usage['probability_rejected'] = True
+                    usage['repeat_aborts'] = repeats+usage.get('repeat_aborts',0)
+                    return answer,usage
+                if exc.code == 500 and b'token repeat limit reached' in message:
                     repeats += 1
                     if retry == 2:
                         return '', dict(done_reason='repeat_limit', repeat_aborts=repeats,

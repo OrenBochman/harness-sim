@@ -150,17 +150,22 @@ def score(rows, expected, page_count):
                 passed=list(map(tuple,rows))==expected)
 
 
-def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=None):
+def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=None, logprobs=False):
     body = dict(model=model, prompt=prompt, stream=False, keep_alive='15m',
                 options=dict(temperature=temperature,seed=seed,num_ctx=4096,num_predict=limit))
+    if logprobs:
+        body.update(logprobs=True,top_logprobs=10)
     if think is not None:
         body["think"] = think
     req = Request('http://127.0.0.1:11434/api/generate', json.dumps(body).encode(),
                   {'Content-Type':'application/json'})
     with build_opener(ProxyHandler({})).open(req,timeout=600) as response:
         data = json.load(response)
-    return data['response'], {k:data.get(k) for k in
+    metrics = {k:data.get(k) for k in
                               ('prompt_eval_count','eval_count','total_duration','done_reason','load_duration')}
+    if logprobs:
+        metrics['logprobs'] = data.get('logprobs') or []
+    return data['response'],metrics
 
 
 ARMS = 4

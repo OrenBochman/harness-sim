@@ -91,6 +91,8 @@ def main():
     meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
     meta.add_argument('--portfolio', action='store_true',
                       help='New study only: add a diverse SIM retrieval arm')
+    meta.add_argument('--parser-tokens', choices=('trial','off'),
+                      help='Compare Ollama draft, spin, multi-spin and fuzz on parser helpers')
     meta.add_argument('--collaboration', choices=('trial','off'),
                       help='Compare targeted cross-model SIM requests with independent edits')
     meta.add_argument('--learn',action='store_true',help='Enable incumbent-based adaptive function search')

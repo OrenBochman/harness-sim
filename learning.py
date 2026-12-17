@@ -208,7 +208,7 @@ class Policy:
         self.visits[n] += 1
         self.last[n] = r['id']
         self.stale[n] = 0 if win else self.stale[n]+1
-        for k in [('target',r['cause'],role),('prompt',r['cause'],r['mutation']),
+        for k in [('target',r['cause'],role),('prompt',r['cause'],r.get('prompt_strategy',r['mutation'])),
                   ('idea',n,r['hypothesis']),('model',role,r['model'])]:
             self.beta[k][0] += int(win)
             self.beta[k][1] += 1

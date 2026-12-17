@@ -359,3 +359,51 @@ parser generation or a trained deep kernel.
 Each arm gets the same number of evaluated masks, including repeats. Search
 expansion counts can differ. Wall-clock time includes cache misses and should
 not be compared directly between arms in Ollama mode.
+
+## Ollama token edits on actual parser helpers
+
+From the project root, hand off the current study after its active attempt
+and enable both trials. This also works when the study is already paused.
+
+```sh
+./experiment meta --resume --handoff --parser-tokens trial --collaboration trial --open
+```
+
+These settings persist. Resume normally with `./experiment meta --resume --open`.
+Use `--parser-tokens off` to return to adaptive whole-helper sampling, and
+`--collaboration off` to disable the cooperation comparison. The separate
+`./experiment ddpp` command still runs the synthetic mask benchmark.
+
+Each model has a reproducibly shuffled block of four assignments. The
+experiment selects the book, target helper, model and underlying prompt
+strategy as before. The cooperation assignment is separate. For a fair
+generation budget, every arm requests one helper draft with the top ten
+Ollama log probabilities per position. Reviews and repetition retries can
+still add calls.
+
+- **Draft** keeps the sampled helper as a control.
+- **Spin** favors local token patterns in the incumbent and penalizes
+  similarity to the last twelve unsuccessful edits of this helper on this book.
+- **Multi-spin** also favors the same helper from solved books and recent
+  improvements on other books. With no available peer it behaves like spin.
+- **Fuzz** biases token alternatives toward boundary, Boolean, markup and
+  text changes. Beta sampling learns which edit categories helped each
+  symptom. It mutates parser code, leaving the reference cases unchanged.
+
+Each alternative changes one Ollama token while retaining the draft suffix.
+The probability is conditional on the original prefix. The suffix is neither
+resampled nor rescored. At most 96 alternatives are inspected and 24 distinct
+eligible helpers enter conditional DPP selection over normalized token pairs
+and triples. The selected parser goes through the existing isolated worker,
+contract checks, sample regressions and reference scoring. One successful
+syntax check does not guarantee the edit is meaningful.
+
+The parser token table under Adaptive leaderboards reports actual substitutions,
+missing probabilities and gains split by cooperation assignment. Use the new
+dashboard URL printed on resume to see full history. A missing probability
+trace or empty candidate pool leaves the sampled draft in place. These attempts
+remain in their assigned arms. Inspect `token_trial` in scores.jsonl for the
+pool, peer book IDs, substitution and log probability or fallback reason.
+The original helper draft and selected edit are in N.draws.json. No full log
+probability arrays are saved. Per-model rotation and learned statistics are
+rebuilt from completed scores. No prior score is changed by enabling the trial.

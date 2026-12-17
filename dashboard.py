@@ -57,7 +57,7 @@ def pool_size(folder, number):
 def research(folder, version):
     """Compact history for the adaptive panels. Refresh after a committed score."""
     fields = ('id book model mutation helper seconds prompt_eval_count eval_count '
-              'learning arm offer_id distinct_credit base_id probe hypothesis returned checks '
+              'learning token_trial arm offer_id distinct_credit base_id probe hypothesis returned checks '
               'improvement passed reject_stage ast_key card_id review cause quality '
               'precision recall definition_f1 exact_f1 exact_entries expected').split()
     history, metrics = [], {}
