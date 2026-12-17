@@ -65,7 +65,7 @@ nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-
  <small id="pool"></small>
  <div id="tokenPanel" hidden>
  <h2>Parser token trial</h2>
- <small id="tokenScope"></small>
+ <small id="tokenScope"></small><p id="rewindStats"></p>
  <div class="scroll board"><table><thead><tr><th>Arm</th><th>Attempts</th><th>Changed</th><th>No probs</th><th>Wins</th><th>Gain</th><th>Cooperate wins / tries</th><th>Pass wins / tries</th><th>Ordinary wins / tries</th></tr></thead><tbody id="tokenBoard"></tbody></table></div>
  <small>Changed counts actual token substitutions. Other attempts include the control, unchanged drafts and aborted generations. Wins include all assigned attempts.</small>
  </div>
@@ -388,6 +388,13 @@ function renderAdaptive(data){
  el('tokenPanel').hidden=!tokenRows.length;
  put('tokenBoard','');
  put('tokenScope',tokenRows.length+' assigned attempts in view · '+tokenRows.filter(r=>r.token_trial.peers?.length).length+' with cross-book guidance');
+ const retries=tokenRows.filter(r=>r.token_trial.rounds);
+ const retrySum=k=>retries.reduce((n,r)=>n+(r.token_trial[k]||0),0);
+ const fresh=retries.filter(r=>r.token_trial.recovered);
+ put('rewindStats',retries.length?'Rewinds · '+retries.length+' triggers ('+
+   retries.filter(r=>r.token_trial.trigger==='near').length+' near) · '+retrySum('suffixes')+' suffixes / '+
+   retrySum('rounds')+' retries · '+fresh.length+' fresh · '+fresh.filter(r=>r.improvement>0).length+
+   ' improved · '+count(retrySum('retry_tokens'))+' extra tokens · '+duration(retrySum('retry_seconds')):'');
  for(const kind of ['draft','spin','multi-spin','fuzz']){
   const group=tokenRows.filter(r=>r.mutation===kind);
   const split=arm=>{const g=group.filter(r=>r.arm===arm);return g.filter(r=>r.improvement>0).length+' / '+g.length};

@@ -10,6 +10,7 @@ import function_edits as edits
 import learning as L
 from sim_links import Collaboration
 from parser_tokens import TokenTrial
+from rewind import resample
 from meta_memory import read, records
 import meta_trial as meta
 import sim_trial as sim
@@ -35,7 +36,7 @@ def generate(model,text,seed,temp,limit,usage):
     return answer,metrics.get('done_reason','stop')
 
 
-def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy, usage, token_context=None):
+def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy, usage, token_context=None, rewind=0):
     """Draw up to three candidates. Never run identical assembled code twice."""
     candidates, rejects, draws = [], Counter(), []
     pool = set()
@@ -45,6 +46,7 @@ def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy
         if j:
             request += '\nTry a different algorithm. Repeating the original or previous edit fails.'
         previous = usage['repeat_aborts']
+        retries = []
         if token_context:
             trial, winners, cause = token_context
             answer,metrics = sim.generate(model,request,seed,t,320,logprobs=True)
@@ -62,14 +64,21 @@ def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy
         else:
             answer, stop = generate(model,request,seed+j,t,320,usage)
             raw,_ = sim.candidate(answer)
+        initial_aborts = usage['repeat_aborts']-previous
+        original = raw
+        if token_context and rewind and strategy!='draft' and stop not in ('length','repeat_limit'):
+            raw,retries = resample(trial,model,prompt,role,parts,book,seen,seed,t,answer,rows,
+                                   raw,info,rewind,usage,add_usage)
         code, fixes = sim.fix_joins(raw)
         edit = edits.replacement(role,code)
         draw = dict(temperature=t,seed=seed+j,stop=stop,raw=raw)
         if token_context:
             draw.update(token_trial=info,draft=answer)
+        if retries:
+            draw.update(original=original,rewinds=retries)
         draws.append(draw)
-        if usage['repeat_aborts'] > previous:
-            draw['repeat_aborts'] = usage['repeat_aborts'] - previous
+        if initial_aborts:
+            draw['repeat_aborts'] = initial_aborts
             draw['effective_seed'] = seed+j+draw['repeat_aborts']-int(stop=='repeat_limit')
         if stop=='repeat_limit':
             draw['rejected'] = 'token repeat limit'
@@ -320,10 +329,15 @@ class Research:
         event('plan',arm=arm,offer_id=offer,helper=role,temperature=temp,strategy=strategy,base_id=current['id'])
         s.report(f'#{i} · B{n} · {model} · {role} · {strategy} T={temp:.2f} · {cause} · {arm}')
         chosen,draws,rejections = propose(model,prompt,role,parts,self.policy,self.seen,n,
-                                          1000+4*i,temp,strategy,usage,token_context)
+                                          1000+4*i,temp,strategy,usage,token_context,s.config.get('rewind',0))
         token_info = draws[0].get('token_trial')
+        if token_info and token_info.get('rounds'):
+            s.report(f"#{i} · rewind {token_info['trigger']} ×{token_info['rounds']} · "
+                     f"{token_info['retry_tokens']} tokens · "
+                     f"{'fresh' if token_info.get('recovered') else 'exhausted'}")
         if token_info:
-            outcome = token_info.get('fallback') or ('mutated' if 'change' in token_info else 'control')
+            outcome = ('resampled' if token_info.get('recovered') else
+                       token_info.get('fallback') or ('mutated' if 'change' in token_info else 'control'))
             s.report(f"#{i} · {strategy} · {token_info['positions']} token positions · "
                      f"{token_info['pool']} eligible · {outcome}")
         if usage['repeat_aborts']:

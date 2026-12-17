@@ -435,6 +435,10 @@ def run(args, monitor):
                           seconds=args.block_seconds,mode='continuous')
         if args.functions:
             config.update(functions=True,mode='function edits')
+        if getattr(args,'rewind',None) is not None:
+            config['rewind'] = args.rewind
+            if args.rewind:
+                config['parser_tokens'] = 'trial'
         if getattr(args,'parser_tokens',None):
             config['parser_tokens'] = args.parser_tokens
         if getattr(args,'collaboration',None):

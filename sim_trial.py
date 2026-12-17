@@ -137,13 +137,17 @@ def candidate(answer):
     return code, ' '.join(idea.split())[:72]
 
 
-def generate(model, text, seed, temp, limit=560, *, logprobs=False):
+def generate(model, text, seed, temp, limit=560, *, logprobs=False, continuation=False):
     repeats = 0
     think = False if model.startswith(('gemma4', 'qwen3.5', ORNITH)) else None
+    options = dict(logprobs=True) if logprobs else {}
+    if continuation:
+        options.update(continuation=True)
+        think = None
     for retry in range(3):
         try:
             answer, usage = trial.request(text, seed + repeats, temp, model=model,
-                                          limit=limit, think=think, **(dict(logprobs=True) if logprobs else {}))
+                                          limit=limit, think=think, **options)
             if repeats:
                 usage.update(repeat_aborts=repeats, effective_seed=seed + repeats)
             return answer, usage

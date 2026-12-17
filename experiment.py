@@ -91,6 +91,8 @@ def main():
     meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
     meta.add_argument('--portfolio', action='store_true',
                       help='New study only: add a diverse SIM retrieval arm')
+    meta.add_argument('--rewind',type=int,choices=range(4),
+                      help='Extra helper generations for duplicate or near ASTs (0 disables)')
     meta.add_argument('--parser-tokens', choices=('trial','off'),
                       help='Compare Ollama draft, spin, multi-spin and fuzz on parser helpers')
     meta.add_argument('--collaboration', choices=('trial','off'),
@@ -124,6 +126,8 @@ def main():
         cli.error('Invalid port')
     if args.action == 'meta':
         import meta_trial
+        if args.rewind and args.parser_tokens=='off':
+            cli.error('Positive --rewind requires the parser token trial')
         if args.handoff and not args.resume:
             cli.error('--handoff requires --resume')
         if args.resume and args.portfolio:

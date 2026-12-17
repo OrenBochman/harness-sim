@@ -407,3 +407,38 @@ pool, peer book IDs, substitution and log probability or fallback reason.
 The original helper draft and selected edit are in N.draws.json. No full log
 probability arrays are saved. Per-model rotation and learned statistics are
 rebuilt from completed scores. No prior score is changed by enabling the trial.
+
+### Bounded helper rewind
+
+Opt in at handoff. The existing cooperation setting persists.
+
+```sh
+./experiment meta --resume --handoff --rewind 2 --open
+```
+
+A positive budget enables the parser token trial. The setting persists until
+changed. Use `--rewind 0` to disable retries. The maximum is three extra
+generation rounds per attempt, excluding transport and repetition retries.
+The draft control is unchanged.
+
+After an ordinary spin, multi-spin or fuzz edit, the harness checks the assembled
+parser against the book's AST hashes. It also compares the edited helper body
+with the incumbent and up to 12 recent unsuccessful edits for that book and
+helper. Near means at least 96% sequence similarity on an AST representation
+with at least 45 tokens in each body, or identical body representations.
+Similarity is a heuristic. A near edit remains eligible if retries fail.
+An exact duplicate never advances to evaluation.
+
+The harness selects distinct branch points from the original Ollama token
+alternatives using a greedy DPP conditioned on the draft. Each branch keeps
+its prefix through the alternate token and requests a new suffix using raw
+completion. This is a fresh request, not a restored inference checkpoint.
+The SIM assignment and requested helper stay fixed. A retry varies the seed,
+temperature and repair instruction. When no usable branch remains, the harness
+requests a new helper. It stops at the first syntactically eligible, sufficiently
+different candidate, then runs the normal isolated checks and scoring.
+
+N.draws.json records the original, attempted branches and outcomes. In
+scores.jsonl, token_trial records the trigger, rounds, additional reported
+tokens and elapsed time. These costs are included in the attempt totals.
+The parser token panel separates fresh candidates from measured gains.

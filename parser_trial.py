@@ -150,9 +150,12 @@ def score(rows, expected, page_count):
                 passed=list(map(tuple,rows))==expected)
 
 
-def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=None, logprobs=False):
+def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=None, logprobs=False, continuation=False):
     body = dict(model=model, prompt=prompt, stream=False, keep_alive='15m',
                 options=dict(temperature=temperature,seed=seed,num_ctx=4096,num_predict=limit))
+    if continuation:
+        body['raw'] = True
+        body['options']['stop'] = ['\ndef ', '\nclass ', '```', '\n# ']
     if logprobs:
         body.update(logprobs=True,top_logprobs=10)
     if think is not None:
