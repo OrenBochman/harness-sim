@@ -31,14 +31,55 @@ article div{margin:5px 0}article strong{color:#f3cc91}#feed{max-height:460px;mar
 @media(max-width:950px){#adaptive .grid{grid-template-columns:1fr}section{padding:12px}}
 nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-margin-top:85px}
 #traceInfo{white-space:pre-line}#diagram{padding:0;background:#131d20;border-radius:9px}#lineage{scroll-margin-top:12px}
+#values{scroll-margin-top:12px}#values .grid{grid-template-columns:repeat(auto-fit,minmax(min(395px,100%),1fr));gap:28px;margin:20px 0}
+#vtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:14px}
+#vtiles>div{background:#10191b;border:1px solid #324245;padding:12px;border-radius:8px}
+#vtiles strong{display:block;font-size:20px;letter-spacing:-.5px;margin-top:6px}
+#values strong,#values code,.vbar{font-variant-numeric:tabular-nums}
+.vbar{display:grid;grid-template-columns:minmax(100px,1.1fr) 1.4fr 80px;gap:10px;align-items:center;font-size:13px;margin:10px 0}
+.vbar span{overflow-wrap:anywhere}.vbar i{position:relative;background:#0d1618;height:11px;border-radius:3px}
+.vbar i:before{content:'';position:absolute;height:100%;left:50%;border-left:1px solid #698082}
+.vbar em{position:absolute;height:100%;border-radius:2px}.vbar strong{text-align:right}
+#vparts .vbar i:before{display:none}#vparts .vbar{grid-template-columns:minmax(96px,1fr) 1fr 68px 75px;text-align:right}#vparts .vbar span:first-child{text-align:left}
+#vparts .vbar i b{position:absolute;top:-3px;height:17px;border-left:2px solid white}
+#vcode{background:#10191b;border-radius:8px;padding:8px 0}
+#vcode code{display:block;min-width:max-content;white-space:pre;padding:4px 14px;font:13px/1.4 monospace}
+#vcode code span{display:inline-block;width:112px}
+#vplot svg{width:100%;display:block;margin:10px 0;background:#10191b;border-radius:8px}
+#vplot circle{cursor:pointer}#vplot circle:hover{stroke:white;stroke-width:3}
+#values select{max-width:min(72vw,360px)}
 </style>
 <header><h1><b>SIM</b> / Experiment monitor</h1><select id="runs" aria-label="Run"></select></header>
 <section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small></div>
 <progress id="bar" value="0" max="1"></progress>
 <details id="overview" open><summary>Model summary · all phases in recent history</summary><div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></details></section>
 <section id="study" hidden style="margin-top:16px"><h2>Harness study</h2>
-<div class="line"><div id="coverage"></div><nav id="jump" hidden><a id="lineageLink" href="#lineage">SIM lineage</a><a href="#byModel">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
+<div class="line"><div id="coverage"></div><nav id="jump" hidden><a id="valueLink" href="#values">Code value</a><a id="lineageLink" href="#lineage">SIM lineage</a><a href="#byModel">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
 <div id="adaptive" hidden>
+<section id="values" hidden>
+<div class="line"><h2>Code value</h2><div class="line">
+<label>Helper <select id="vrole"></select></label>
+<label>Attempt <select id="vedit"></select></label></div></div>
+<small id="vhead"></small>
+<div id="vtiles"></div>
+<div class="grid">
+<div><h2>Measured parser quality</h2><div id="vparts"></div><small id="vbase"></small></div>
+<div><div class="line"><h2>What shaped the prediction?</h2>
+<select id="vtime" aria-label="Feature weights"><option value="1">Before edit</option><option value="2">Current weights</option></select></div>
+<div id="vgroups"></div><small id="vsum"></small></div>
+</div>
+<details open><summary>Generated helper · contribution by line</summary>
+<p>Each feature’s contribution is shared equally across its occurrences. Parent-child pairs belong to the parent line. These colors explain the estimate. They cannot show which lines ran or caused a gain.</p>
+<div class="scroll" id="vcode"></div></details>
+<details><summary>Individual AST features</summary><div class="scroll" id="vfeatures"></div></details>
+<div class="line" style="margin-top:20px"><h2>Forecast vs. learning target</h2><small id="vcount"></small></div>
+<small id="verror"></small>
+<div id="vplot"></div>
+<small>Each dot represents an edit. Select a dot to inspect it. The estimate uses only earlier updates. The target is five times the quality change, capped at ±1. Rejected edits train with zero candidate quality.</small>
+<details><summary>How the study uses these values</summary>
+<p>One shared linear model scores the edited helper. It ranks competing whole-helper candidates and suggests positively weighted attributes from the incumbent. Single-candidate token trials use their own token selection rules. The five quality components are measured by the evaluator and feed one training target.</p>
+<p>Credit measures positive improvement after a runtime adjustment. A failed contract or boundary check can train the estimator even though the full parser was never scored. Attempts without an AST feature vector are excluded.</p></details>
+</section>
 <section id="lineage" hidden>
 <div class="line"><h2>SIM lineage</h2><label>Destination <select id="destination"><option value="gain">Improvements</option><option value="cross">Cross-model gains</option><option value="all">All edits</option></select></label></div>
 <div class="line"><select id="target" aria-label="Trace ending at attempt"></select><small id="traceStats"></small></div>
@@ -411,10 +452,133 @@ function renderAdaptive(data){
 for(const id of ['ranking','windowSize'])el(id).onchange=()=>renderAdaptive(latestData);
 el('reviewBook').onchange=()=>{reviewLimit=25;renderFeed()};
 
+let valueId=new URLSearchParams(location.search).get('value')||'',valueData,valueScope='',valueKey='';
+const signed=(v,d=4)=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(d):'–';
+const tint=v=>v<0?'#ffb683':v>0?'#7ee4bd':'#b3c1c5';
+function inspectValue(id){
+ valueId=String(id);el('vedit').value=valueId;
+ update()
+}
+function valueBar(container,label,v,scale,baseline=null){
+ const bar=document.createElement('div'),name=document.createElement('span'),track=document.createElement('i'),fill=document.createElement('em'),num=document.createElement('strong');
+ bar.className='vbar';name.textContent=label;
+ const measured=container==='vparts',width=Math.abs(v)/(scale||1)*(measured?100:50);
+ fill.style.width=width+'%';fill.style.left=(measured?0:v<0?50-width:50)+'%';
+ fill.style.background=measured?'#5dbabb':tint(v);track.append(fill);
+ if(Number.isFinite(baseline)){
+  const mark=document.createElement('b');mark.style.left=100*baseline/scale+'%';track.append(mark);
+  bar.title='Base '+baseline.toFixed(7)+' · change '+signed(v-baseline,7)
+ }
+ num.textContent=measured?v.toFixed(6):signed(v,5);num.style.color=measured?'#a5dedf':tint(v);
+ bar.append(name,track,num);
+ if(measured&&Number.isFinite(baseline)){
+  const diff=document.createElement('span');
+  diff.textContent=signed(v-baseline,6);diff.style.color=tint(v-baseline);bar.append(diff)
+ }
+ el(container).append(bar)
+}
+function explainValue(){
+ const d=valueData,idx=Number(el('vtime').value);
+ if(!d)return;
+ for(const id of ['vgroups','vfeatures','vcode'])put(id,'');
+ const groups=Object.entries(d.groups);
+ const max=Math.max(...groups.map(([,v])=>Math.abs(v[idx-1])));
+ for(const [name,pair] of groups)valueBar('vgroups',name,pair[idx-1],max);
+ put('vsum',groups.length?'Sum '+signed(groups.reduce((s,[,v])=>s+v[idx-1],0),6)+' · orange lowers the estimate, green raises it.':'No matching helper source available.');
+ const features=[...d.features].sort((a,b)=>Math.abs(b[idx])-Math.abs(a[idx]));
+ for(const f of features)valueBar('vfeatures',f[0],f[idx],Math.abs(features[0][idx]));
+ const peak=Math.max(...d.lines.map(line=>Math.abs(line[idx])))||1;
+ d.lines.forEach((line,i)=>{
+  const code=document.createElement('code'),gutter=document.createElement('span'),v=line[idx];
+  gutter.textContent=String(i+1).padStart(3)+'  '+signed(v,5).padStart(8);
+  gutter.style.color=tint(v);code.style.background='rgba('+(v<0?'239,127,64':'50,201,154')+','+.35*Math.abs(v)/peak+')';
+  code.append(gutter,line[0]);el('vcode').append(code)
+ });
+ if(!d.lines.length)put('vcode','No verified source for this edit.')
+}
+function plotValues(rows,selected){
+ const n=rows.length,avg=f=>rows.reduce((a,r)=>a+f(r.value),0)/n;
+ put('vcount',n+' updates · '+rows.filter(r=>r.value.target>0).length+' positive targets');
+ put('verror','Mean absolute error · model '+avg(v=>Math.abs(v.predicted-v.target)).toFixed(4)+' · always zero '+avg(v=>Math.abs(v.target)).toFixed(4)+' · lower is better');
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 900 200');
+ const add=(type,attrs,text,parent=svg)=>{
+  const node=document.createElementNS(ns,type);
+  for(const [key,v] of Object.entries(attrs))node.setAttribute(key,v);
+  if(text!=null)node.textContent=text;
+  parent.append(node);return node
+ };
+ const scale=Math.max(1,...rows.map(r=>Math.abs(r.value.predicted)));
+ for(const t of [1,0,-1]){
+  const y=99-70*t/scale;
+  add('line',{x1:40,x2:884,y1:y,y2:y,stroke:'#385052'});
+  add('text',{x:12,y:y+4,fill:'#a9c3c2','font-size':12},signed(t,0))
+ }
+ add('text',{x:40,y:16,fill:'#8ad4ff','font-size':13},'Prediction');
+ add('text',{x:132,y:16,fill:'#ffd095','font-size':13},'Target');
+ add('text',{x:40,y:191,fill:'#a9c3c2','font-size':12},'#'+rows[0].id);
+ add('text',{x:884,y:191,fill:'#a9c3c2','text-anchor':'end','font-size':12},'#'+rows.at(-1).id);
+ const x=i=>40+844*i/Math.max(1,n-1);
+ add('polyline',{points:rows.map((r,i)=>x(i)+','+(99-70*r.value.predicted/scale)).join(' '),stroke:'#8ad4ff','stroke-width':1,fill:'none'});
+ const dots=rows.map((r,i)=>[r,i]).sort(([a],[b])=>Number(a.id===selected)-Number(b.id===selected));
+ for(const [r,i] of dots){
+  const active=r.id===selected;
+  if(active)add('line',{x1:x(i),x2:x(i),y1:21,y2:176,stroke:'#ecffff','stroke-dasharray':'3 3'});
+  for(const key of ['target','predicted']){
+   const dot=add('circle',{cx:x(i),cy:99-70*r.value[key]/scale,r:active?5:2.4,fill:key==='target'?'#ffd095':'#8ad4ff',stroke:active?'white':'none'});
+   add('title',{},'#'+r.id+' · '+r.helper+' · prediction '+signed(r.value.predicted)+' · target '+signed(r.value.target),dot);
+   dot.onclick=()=>inspectValue(r.id)
+  }
+ }
+ el('vplot').replaceChildren(svg)
+}
+function renderValues(data){
+ const d=data.analytics?.codeValue;
+ el('valueLink').hidden=el('values').hidden=!d;
+ if(!d)return;
+ const key=[data.name,data.total,d.id,valueScope].join('/');
+ if(key===valueKey)return;
+ const first=!valueKey;
+ const all=data.analytics.history.filter(r=>r.value),r=all.find(r=>r.id===d.id);
+ if(!r)return;
+ if(r.helper!==valueScope)valueScope='';
+ valueData=d;
+ const rows=all.filter(x=>!valueScope||x.helper===valueScope);
+ el('vrole').replaceChildren(new Option('All helpers',''),...[...new Set(all.map(x=>x.helper))].sort().map(s=>new Option(s,s)));
+ el('vrole').value=valueScope;
+ el('vedit').replaceChildren(...[...rows].reverse().map(x=>new Option('#'+x.id+' · B'+x.book+' · '+x.helper+(x.passed?' · solved':x.reject_stage?' · '+x.reject_stage:x.improvement?' · gain':''),x.id)));
+ el('vedit').value=d.id;
+ put('vhead','Book '+r.book+' · '+r.model+' · '+strategyName(r.mutation)+' · '+all.length+' learned edits in this study · historical weights reconstructed from the score log');
+ put('vtiles','');
+ for(const [label,v] of [['Quality',d.parts?percent(r.quality):'Rejected'],['Gain',signed(r.improvement,6)],['Credit',signed(r.value.credit,6)],['Prediction',r.value.predicted],['Target',r.value.target],['After update',r.value.after],['Current estimate',d.current]]){
+  const box=document.createElement('div'),caption=document.createElement('small'),num=document.createElement('strong');
+  caption.textContent=label;num.textContent=typeof v==='number'?signed(v):v;
+  if(typeof v==='number')num.style.color=tint(v);
+  box.append(caption,num);el('vtiles').append(box)
+ }
+ put('vparts','');
+ if(d.parts){
+  const names=['Precision','Recall','Definition F1','Exact F1','Full pass'];
+  [.15,.15,.30,.35,.05].forEach((w,i)=>valueBar('vparts',names[i]+' × '+w,d.parts[i]*w,w,d.base?d.base[i]*w:null));
+  put('vbase','Weighted points · total '+r.quality.toFixed(7)+(d.base?' · white ticks show '+(r.base_id?'#'+r.base_id:'scaffold')+' · last column shows change':''))
+ }else{
+  put('vbase','Rejected at '+(r.reject_stage||'evaluation')+' · quality set to zero for training. Component measurements unavailable.')
+ }
+ explainValue();plotValues(rows,d.id);valueKey=key;
+ if(first&&location.hash==='#values')el('values').scrollIntoView()
+}
+el('vedit').onchange=()=>inspectValue(el('vedit').value);
+el('vrole').onchange=()=>{
+ valueScope=el('vrole').value;
+ const list=latestData.analytics.history.filter(r=>r.value&&(!valueScope||valueScope===r.helper));
+ inspectValue(list.at(-1).id)
+};
+el('vtime').onchange=explainValue;
+
 async function update(){
  if(busy)return;busy=true;
  try{
- const response=await fetch('/state?'+new URLSearchParams({run,at}));
+ const response=await fetch('/state?'+new URLSearchParams({run,at,value:valueId}));
  const data=await response.json();
  if(!data.runs.length){put('status','Waiting for the first experiment');return}
  const {rows,name,status,total,current,meta}=data;
@@ -443,7 +607,7 @@ async function update(){
  put('methods','Model summary and attempt log · latest 500 submissions across phases · skipped books '+((p.skipped||[]).join(', ')||'none'));
  }
  put('models','');put('history','');
- renderAdaptive(data);
+ renderAdaptive(data);renderValues(data);
  const active=rows.find(r=>r.id===current)||data.analytics?.history?.find(r=>r.id===current);
  put('message','SIM memory · #'+current+(active?' · '+active.model:''));
  const changed=rows.filter(r=>r.switched), prompts=rows.filter(r=>r.policy_changed&&!r.switched);
@@ -478,6 +642,6 @@ async function update(){
  put('path','experiments/runs/'+name+'/');put('log',data.log.join('\n')||'See scores.jsonl for archived results.');
  }catch(error){console.error(error);put('status','Monitor update failed · retrying')}finally{busy=false}
 }
-el('runs').onchange=()=>{run=el('runs').value;at='';update()};
+el('runs').onchange=()=>{run=el('runs').value;at='';valueId=valueScope=valueKey='';update()};
 el('live').onclick=()=>{at='';update()};update();setInterval(update,3000)
 </script></html>

@@ -442,3 +442,30 @@ N.draws.json records the original, attempted branches and outcomes. In
 scores.jsonl, token_trial records the trigger, rounds, additional reported
 tokens and elapsed time. These costs are included in the attempt totals.
 The parser token panel separates fresh candidates from measured gains.
+
+## Code value
+
+Open **Code value** in the monitor. A URL such as
+`http://127.0.0.1:8768/?value=3450#values` selects a specific learned edit
+on that port. With no selection, the panel opens the latest learned pass or,
+if none exists, the latest learned edit. Use the helper filter or select a
+dot in the error chart to inspect earlier updates.
+
+The quality bars show the five weighted components of the evaluated parser.
+The white marks and final column compare against the code parent. Early
+rejections have no measured component breakdown. Gain and time-adjusted
+credit are separate from the signed learning target.
+
+The read-only monitor replays edit_features and value_target in score order
+using the same linear model as the study. Prediction precedes the update,
+After update includes that outcome, and Current estimate includes later
+outcomes. The helper filter restricts the displayed errors while retaining
+the study's shared model. Mean absolute error is compared with predicting
+zero on those same edits. Unscored draws and edits lacking features do not
+contribute to this comparison.
+
+The code overlay uses the canonical generated helper only when its features
+match the recorded vector. Each feature's weight times its normalized value
+is divided among its source occurrences. The feature groups and the lines
+each sum to the model estimate. This explains prediction arithmetic. There
+is no instrumentation of execution frequency or causal line-level reward.

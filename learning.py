@@ -39,21 +39,28 @@ def gain(old, new):
     return max(0., round(new-old, 8))
 
 
-def ast_features(code):
+def feature_occurrences(code):
+    """Emit the same features used for prediction, with source lines for attribution."""
     tree = ast.parse(code)
-    counts = Counter()
-    for node in ast.walk(tree):
+    # Operator nodes can be singletons. Carry line numbers per occurrence.
+    queue = [(tree,1)]
+    for node,parent_line in queue:
+        line = getattr(node,'lineno',parent_line)
         name = type(node).__name__
-        counts[name] += 1
+        yield line,name
         for child in ast.iter_child_nodes(node):
-            counts[name+'>'+type(child).__name__] += 1
+            queue.append((child,line))
+            yield line,name+'>'+type(child).__name__
         if isinstance(node, ast.Attribute):
-            counts['.'+node.attr] += 1
+            yield line,'.'+node.attr
         if isinstance(node, ast.Constant):
-            counts['literal/'+repr(node.value)[:40]] += 1
+            yield line,'literal/'+repr(node.value)[:40]
         if isinstance(node, ast.Name):
-            counts['name/'+node.id] += 1
-    return counts
+            yield line,'name/'+node.id
+
+
+def ast_features(code):
+    return Counter(key for _,key in feature_occurrences(code))
 
 
 def vector(counts):

@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import fcntl
 import sim_links
+import code_value
 from functools import lru_cache
 import json
 import os
@@ -61,22 +62,25 @@ def research(folder, version):
               'improvement passed reject_stage ast_key card_id review cause quality '
               'precision recall definition_f1 exact_f1 exact_entries expected').split()
     history, metrics = [], {}
+    replay = code_value.Replay()
     for r in records(folder/'scores.jsonl'):
         if not r.get('helper'):
             continue
         item = {k:r[k] for k in fields if k in r}
         metrics[r['id']] = item
         if r.get('learning'):
+            item['value'] = replay.observe(r)
+            item['error'] = bool(r.get('error'))
             item['ast_key'] = bool(item.get('ast_key'))
             if r['mutation'] == 'diverse':
                 item['pool'] = pool_size(folder,r['id'])
             history.append(item)
-    return history, metrics, sim_links.lineage(history,metrics)
+    return history, metrics, sim_links.lineage(history,metrics), replay
 
 
-def analytics(folder, progress):
+def analytics(folder, progress, number=None):
     version = (folder/'scores.jsonl').stat().st_mtime_ns
-    history, metrics, traces = research(folder, version)
+    history, metrics, traces, replay = research(folder, version)
     baselines = {r['book']:r for r in records(folder/'baselines.jsonl')}
     best = {}
     for n, ref in progress['learning']['incumbents'].items():
@@ -87,7 +91,8 @@ def analytics(folder, progress):
     transfers = [{k:r[k] for k in ('source','book','passed')}
                  for r in records(folder/'transfers.jsonl')]
     chart = read(folder/'hypotheses.md').partition('```mermaid')[2].partition('```')[0].strip()
-    return dict(traces=traces, history=history, best=best, transfers=transfers, chart=chart)
+    detail = replay.detail(folder,metrics,baselines,number)
+    return dict(codeValue=detail,traces=traces, history=history, best=best, transfers=transfers, chart=chart)
 
 
 def active_study(folder):
@@ -103,7 +108,7 @@ def active_study(folder):
     return False
 
 
-def snapshot(name='', number=''):
+def snapshot(name='', number='', value=''):
     folders = sorted((d for d in ROOT.glob('*') if not d.is_symlink() and d.is_dir()
                       and ((d/'run.json').is_file() or (d/'initial.txt').is_file() and (d/'scores.jsonl').is_file())),
                      key=lambda d:d.stat().st_mtime, reverse=True)
@@ -150,7 +155,8 @@ def snapshot(name='', number=''):
         notes = notes.split('\n'+prefix)[0]
     if meta.get('meta'):
         notes = read(folder/f'{current}.notes.txt')
-    extra = analytics(folder,progress) if progress.get('learning',{}).get('attempts') else {}
+    selection = int(value) if value.isdecimal() and len(value)<10 else None
+    extra = analytics(folder,progress,selection) if progress.get('learning',{}).get('attempts') else {}
     return dict(analytics=extra,progress=progress,runs=[d.name for d in folders], name=folder.name, status=status, total=total,
                 meta=meta, rows=rows, current=current, notes=notes,
                 log=tail(folder/'run.log',8))
@@ -169,7 +175,8 @@ class Handler(BaseHTTPRequestHandler):
             data, mime = HTML.read_bytes(), 'text/html'
         elif url.path == '/state':
             query = parse_qs(url.query)
-            data = json.dumps(snapshot(query.get('run',[''])[0], query.get('at',[''])[0])).encode()
+            data = json.dumps(snapshot(query.get('run',[''])[0], query.get('at',[''])[0],
+                                       query.get('value',[''])[0])).encode()
             mime = 'application/json'
         else:
             return self.send_error(404)
