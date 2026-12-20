@@ -446,6 +446,16 @@ def run(args, monitor):
         report(f'Run folder {folder} · Ctrl-C to checkpoint · ./experiment meta --resume')
         if args.resume:
             config = json.loads(read(folder/'run.json'))
+            # A plain resume means continue the normal all-unsolved scheduler.
+            # Focus is opt-in via --solve BOOK; do not silently inherit the
+            # previous investigation target from run.json.
+            if (args.solve is None and not getattr(args,'focus',None)
+                    and not getattr(args,'new_focus',False)):
+                config.pop('solve',None)
+                config.pop('focus_id',None)
+                config.pop('focus_model',None)
+                config['focus']='rotate'
+                config['mode']='adaptive edits'
         else:
             report('Checking for books with saved references')
             ids = source_ids(args.books)
