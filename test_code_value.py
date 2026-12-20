@@ -25,6 +25,9 @@ class TestCodeValue(unittest.TestCase):
             self.assertEqual(records[1]['value']['predicted'],0)
             self.assertAlmostEqual(records[2]['value']['predicted'],.15)
             self.assertAlmostEqual(records[2]['value']['after'],.0525)
+            records[1]['passed'] = True
+            self.assertEqual(replay.detail(folder,records,{},None)['id'],3)
+            self.assertEqual(replay.detail(folder,records,{},1)['id'],1)
             d = replay.detail(folder,records,{},2)
             for i,expected in enumerate([.15,d['current']]):
                 self.assertAlmostEqual(sum(row[i+1] for row in d['lines']),expected)

@@ -9,6 +9,7 @@ from time import monotonic
 
 import dashboard
 import learning
+import structural
 from meta_memory import read, records
 import meta_trial as meta
 
@@ -18,7 +19,42 @@ FLIP = {ast.Lt:ast.LtE, ast.LtE:ast.Lt, ast.Gt:ast.GtE, ast.GtE:ast.Gt,
         ast.Is:ast.IsNot, ast.IsNot:ast.Is}
 
 
-def changes(node):
+def singleton_selectors(function):
+    """Follow local names and concatenation only within selector arguments."""
+    bindings = defaultdict(list)
+    def collect(node):
+        if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.Lambda,ast.ClassDef)):
+            return
+        if isinstance(node,ast.Assign):
+            for target in node.targets:
+                if isinstance(target,ast.Name):
+                    bindings[target.id].append(node.value)
+        if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr in (
+                'find','find_all','find_parent','find_parents'):
+            pending.extend(node.args[:1])
+            pending.extend(k.value for k in node.keywords if k.arg=='name')
+        for child in ast.iter_child_nodes(node):
+            collect(child)
+    pending = []
+    for stmt in function.body:
+        collect(stmt)
+    seen = set()
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        if isinstance(node,ast.Name) and len(bindings[node.id])==1:
+            pending.extend(bindings[node.id])
+        elif isinstance(node,ast.BinOp) and isinstance(node.op,ast.Add):
+            pending.extend((node.left,node.right))
+        elif isinstance(node,(ast.List,ast.Tuple)) and len(node.elts)==1:
+            tag = node.elts[0]
+            if isinstance(tag,ast.Constant) and isinstance(tag.value,str):
+                yield node
+
+
+def changes(node,singletons=()):
     """Yield field, replacement, operator. Only one field changes at a time."""
     if isinstance(node,(ast.If,ast.IfExp)):
         for value in (False,True):
@@ -49,6 +85,9 @@ def changes(node):
             arg = node.args[0]
             if isinstance(arg,ast.Constant) and isinstance(arg.value,str):
                 yield 'args',[ast.Constant(True),*node.args[1:]],'match any tag'
+    if node in singletons:
+        tag = node.elts[0].value
+        yield 'elts',[],'omit selector '+(tag if tag in structural.TAGS else '1')
     if isinstance(node,(ast.List,ast.Tuple)) and len(node.elts)>1 and all(
             isinstance(x,ast.Constant) and isinstance(x.value,str) for x in node.elts):
         for j in range(len(node.elts)):
@@ -62,17 +101,18 @@ def changes(node):
             yield 'value',ast.Constant(constant),f'return {constant!r}'
 
 
-def plan(code,limit=0):
+def plan(code,limit=0,*,include_singletons=True):
     tree = ast.parse(code)
     seen = {meta.sim.fingerprint(code)}
     lines = code.splitlines()
     groups = defaultdict(list)
+    singletons = {n for f in ast.walk(tree) if isinstance(f,ast.FunctionDef) for n in singleton_selectors(f)} if include_singletons else set()
 
     def walk(node,owner=''):
         if isinstance(node,ast.FunctionDef):
             owner = (owner+'.' if owner else '')+node.name
         if owner:
-            for key,new,op in changes(node):
+            for key,new,op in changes(node,singletons):
                 if isinstance(node,ast.Return):
                     if owner in ('extract','blocks') or owner.endswith('.emit'):
                         continue
@@ -100,6 +140,16 @@ def plan(code,limit=0):
     return ordered[:limit or None]
 
 
+def pinned_plan(spec,limit):
+    """Preserve pre-singleton experiments for resume and test generation."""
+    mutants = plan(spec['code'],limit)
+    if 'keys' in spec and spec['keys']!=[m['key'] for m in mutants]:
+        legacy = plan(spec['code'],limit,include_singletons=False)
+        if spec['keys']==[m['key'] for m in legacy]:
+            return legacy
+    return mutants
+
+
 def measure(code,task):
     start = monotonic()
     score,checks = meta.evaluate(code,task)
@@ -123,9 +173,58 @@ def prepare(source,books,limit):
         code = read(source/name)
         if not code:
             raise ValueError(f'Book {n} is missing its winning parser')
+        if n == 14:
+            import refactor14
+            saved = refactor14.verified(source,config['sources'][str(n)],code)
+            if saved:
+                name,code = 'refactor-14.json',saved['code']
         result[str(n)] = dict(winner=name,source=config['sources'][str(n)],code=code,
                               digest=meta.sim.fingerprint(code))
     return dict(study=source.name,limit=limit,books=result)
+
+
+def reuse(root,folder,manifest):
+    """Seed a new run only with complete, exactly matched per-book experiments."""
+    remaining=set(manifest['books'])
+    baseline={}
+    rows=[]
+    for prior in sorted(root.iterdir(),reverse=True):
+        if not remaining:
+            break
+        if prior==folder or prior.is_symlink() or not prior.is_dir():
+            continue
+        try:
+            snap=json.loads(read(prior/'snapshot.json') or '{}')
+            if snap.get('status')!='Complete' or snap.get('study')!=manifest['study']:
+                continue
+            old=json.loads(read(prior/'manifest.json'))
+            if old['study']!=manifest['study'] or old['limit'] or snap['name']!=prior.name:
+                continue
+            for n in sorted(remaining.intersection(old['books'])):
+                spec=manifest['books'][n]
+                prev=old['books'][n]
+                if any(prev[k]!=v for k,v in spec.items()):
+                    continue
+                keys=[t['key'] for t in plan(spec['code'])]
+                base=snap['baseline'][n]
+                if keys!=prev['keys'] or not base['values']['passed'] or base['winner']!=spec['winner']:
+                    continue
+                saved=[r for r in snap['rows'] if r['book']==int(n)]
+                if len(saved)!=len(keys) or {r['key'] for r in saved}!=set(keys):
+                    continue
+                if any(r.get('error') in ('timeout','worker failure','invalid output') for r in saved):
+                    continue
+                baseline[n]=base
+                rows.extend(dict(r,reused_from=prior.name) for r in saved)
+                remaining.remove(n)
+        except (ValueError,KeyError,AttributeError,TypeError,OSError):
+            continue
+    if rows:
+        meta.save(folder/'snapshot.json',dict(status='Preparing',baseline=baseline))
+        with (folder/'results.jsonl').open('x') as out:
+            for row in rows:
+                print(json.dumps(row),file=out)
+    return len(rows)
 
 
 def run(args):
@@ -142,9 +241,16 @@ def run(args):
             source = (dashboard.ROOT/'meta-latest').resolve()
             if source.parent!=dashboard.ROOT.resolve() or not read(source/'progress.json'):
                 raise ValueError('No saved meta study')
-            manifest = prepare(source,args.books,args.limit)
+            books=args.books
+            if getattr(args,'refresh',False):
+                books=','.join(json.loads(read(source/'progress.json'))['winners'])
+                if not books:
+                    raise ValueError('No saved winners')
+            manifest = prepare(source,books,args.limit)
             folder = root/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
             folder.mkdir(mode=0o700)
+            if getattr(args,'refresh',False):
+                manifest['reused']=reuse(root,folder,manifest)
             meta.save(folder/'manifest.json',manifest)
             link = root/('.'+folder.name)
             link.symlink_to(folder.name)
@@ -155,11 +261,38 @@ def run(args):
                 print(line,flush=True)
                 print(line,file=log)
             report(f'Mutations · {folder} · Ctrl-C to pause')
+            if 'reused' in manifest:
+                report(f"Refresh · {manifest['reused']} measurements reused")
             return execute(folder,manifest,report)
 
 
+class Sensitivity:
+    """Value of changing the next probe location after observing a mutation."""
+    def __init__(self, plans):
+        self.counts = {n:{m['helper']:defaultdict(int) for m in plan}
+                       for n,plan in plans.items()}
+
+    def observe(self, row):
+        if 'delta' not in row:
+            return None
+        helpers = self.counts[row['book']]
+        counts = helpers[row['helper']]
+        gains = {}
+        for metric in ('precision','recall','definition_f1','exact_f1'):
+            rates = {role:(1+c[metric])/(2+c['n']) for role,c in helpers.items()}
+            best = max(rates.values())
+            tied = [role for role,v in rates.items() if v==best]
+            counts[metric] += int(bool(row['delta'][metric]))
+            rates[row['helper']] = (1+counts[metric])/(3+counts['n'])
+            # Prior ties represent uniform random selection among equal actions.
+            gains[metric] = max(0.,max(rates.values())-sum(rates[k] for k in tied)/len(tied))
+        counts['n'] += 1
+        row['decision_gain'] = gains
+        return sum(gains.values())/len(gains)
+
+
 def execute(folder,manifest,report):
-    plans = {int(n):plan(spec['code'],manifest['limit']) for n,spec in manifest['books'].items()}
+    plans = {int(n):pinned_plan(spec,manifest['limit']) for n,spec in manifest['books'].items()}
     for n,mutants in plans.items():
         spec = manifest['books'][str(n)]
         identity = [m['key'] for m in mutants]
@@ -169,6 +302,9 @@ def execute(folder,manifest,report):
     meta.save(folder/'manifest.json',manifest)
     path = folder/'results.jsonl'
     results = list(records(path))
+    sensitivity = Sensitivity(plans)
+    for r in results:
+        r['diagnostic_gain'] = sensitivity.observe(r)
     done = {(r['book'],r['key']) for r in results}
     saved = json.loads(read(folder/'snapshot.json') or '{}')
     state = dict(name=folder.name,study=manifest['study'],status='Running',pid=os.getpid(),
@@ -210,6 +346,9 @@ def execute(folder,manifest,report):
                         outcome = f"exact Δ {entry['delta']['exact_entries']:+d} · quality Δ {entry['delta']['quality']:+.6f}"
                     else:
                         outcome = result['error']
+                    entry.update(engineering_gain=0,diagnostic_gain=sensitivity.observe(entry),
+                                 cost=dict(seconds=result['seconds'],executions=1,
+                                           prompt_tokens=0,generated_tokens=0))
                     print(json.dumps(entry),file=output,flush=True)
                     results.append(entry)
                     publish()

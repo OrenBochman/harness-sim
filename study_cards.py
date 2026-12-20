@@ -112,7 +112,8 @@ class Cards:
         query = L.text_vector(f'B{book} {role} {cause}')
         recent = list(self.cards.values())[-150:]
         relevant = [c for c in self.cards.values() if c['book']==book or c['value']>0][-150:]
-        pool = {c['id']:c for c in recent+relevant}
+        verified = [c for c in self.cards.values() if c['id'] < 0 and c['role']==role]
+        pool = {c['id']:c for c in recent+relevant+verified}
         anchor = next((self.dense[k] for k in reversed(pool) if k in self.dense and
                        pool[k]['book']==book),None)
         def rank(c):

@@ -103,3 +103,58 @@ class TestMutations(unittest.TestCase):
             self.assertNotEqual(r['key'],mt.meta.sim.fingerprint(CODE))
             ast.parse(r['code'])
             self.assertIn(r['helper'],('label','extract'))
+
+    def test_singleton_selector_in_combined_search(self):
+        code = """def blocks(page):
+    base = ['p','li']
+    unrelated = ['tr']
+    extra = ['tr']
+    return page.find_all(base + extra)
+
+def extract(pages):
+    rows = []
+    for t in blocks(pages[0]):
+        if t.name == 'p':
+            rows.append([0,t.b.text,t.i.text])
+        else:
+            rows[-1][2] += t.text
+    return rows"""
+        mutant, = [m for m in mt.plan(code) if m['op']=='omit selector tr']
+        legacy = mt.plan(code,include_singletons=False)
+        self.assertEqual(mt.pinned_plan(dict(code=code,keys=[m['key'] for m in legacy]),0),legacy)
+        self.assertEqual(mutant['line'],4)
+        self.assertIn('extra = []',mutant['code'])
+        page = '<body>'+''.join(f'<p><b>K{i}</b><i>A</i></p><table><tr><td>B</td></tr></table>'
+                                 for i in range(4))+'</body>'
+        ref = [(0,f'K{i}','AB') for i in range(4)]
+        task = [page],ref,mt.meta.sim.words(ref)
+        self.assertTrue(mt.measure(code,task)['values']['passed'])
+        result = mt.measure(mutant['code'],task)['values']
+        self.assertEqual((result['precision'],result['recall'],result['exact_entries']),(1,1,0))
+
+    def test_snapshot_eligibility(self):
+        import repair_design
+        with patch.object(mt.meta,'load_book',return_value=self.pages):
+            self.launch('--books','10')
+        def load():
+            return repair_design.Design(self.study).prior_id
+        self.assertTrue(load())
+        path = self.folder/'snapshot.json'
+        state = json.loads(path.read_text())
+        for updates in [dict(status='Running'),dict(study='other'),dict(rows=state['rows'][:-1])]:
+            path.write_text(json.dumps(dict(state,**updates)))
+            self.assertFalse(load())
+        path.write_text(json.dumps(state))
+        (self.study/'7.code.txt').write_text('def extract(pages): return []')
+        self.assertFalse(load())
+
+    def test_incremental_refresh(self):
+        with patch.object(mt.meta,'load_book',return_value=self.pages) as load:
+            self.launch('--books','10')
+            load.reset_mock()
+            self.launch('--refresh')
+            self.assertEqual([a.args for a in load.call_args_list],[(14,'pin2')])
+            snap=json.loads((self.folder/'snapshot.json').read_text())
+            self.assertEqual(snap['status'],'Complete')
+            self.assertEqual(set(snap['baseline']),{'10','14'})
+            self.assertTrue(all(('reused_from' in row)==(row['book']==10) for row in snap['rows']))

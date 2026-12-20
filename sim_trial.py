@@ -15,11 +15,11 @@ import parser_trial as trial
 from parser_preflight import apply_runtime, fix_joins
 from trial_control import blocks, Controller, Q4, Q9
 
-MODELS = (trial.MODEL, 'gemma4:e4b')
+MODELS = (trial.MODEL, 'gemma4:e4b', 'qwen2.5-coder:14b', 'qwen3-coder:30b', 'gemma4:26b', 'qwen3.8:27b')
 ORNITH = 'robit/ornith:9b'
 MODEL_SETS = {ORNITH:(ORNITH,), 'ornith':(ORNITH,), 'four':(MODELS[0], Q4, Q9, MODELS[1]),
               'qwen':MODELS[:1], 'gemma':MODELS[1:], 'both':MODELS,
-              Q4:(Q4,), Q9:(Q9,), 'qwen35':(Q4, Q9), 'all':(MODELS[0], Q4, Q9, MODELS[1], ORNITH)}
+              Q4:(Q4,), Q9:(Q9,), 'qwen35':(Q4, Q9), 'all':(MODELS[0], Q4, Q9, MODELS[1], ORNITH, MODELS[2], MODELS[3], MODELS[4], MODELS[5])}
 POLICIES = (
     ('explore', 0.9, 'Invent a new strategy. Avoid past failures.'),
     ('refine', 0.35, 'Improve the best candidate using its scores.'),
@@ -44,7 +44,7 @@ def evaluate(rows, expected, page_count, reference, code, duplicate):
     result = trial.score(rows, expected, page_count)
     n = len(expected)
     m = result.get('returned', 0)
-    k = result.get('correct_page_and_word', 0)
+    k = result.get('matched_occurrences', result.get('correct_page_and_word', 0))
     precision, recall = k / max(m, 1), k / n
     predicted = words(rows) if 'error' not in result else Counter()
     overlap = (predicted & reference).total()
@@ -137,10 +137,12 @@ def candidate(answer):
     return code, ' '.join(idea.split())[:72]
 
 
-def generate(model, text, seed, temp, limit=560, *, logprobs=False, continuation=False):
+def generate(model, text, seed, temp, limit=560, *, logprobs=False, continuation=False, schema=None):
     repeats = 0
     think = False if model.startswith(('gemma4', 'qwen3.5', ORNITH)) else None
     options = dict(logprobs=True) if logprobs else {}
+    if schema is not None:
+        options['schema'] = schema
     if continuation:
         options.update(continuation=True)
         think = None

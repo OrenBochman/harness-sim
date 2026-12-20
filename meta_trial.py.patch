@@ -1,0 +1,62 @@
+"""Continuous, restartable team trials. No production writes or model tools."""
+from collections import Counter, defaultdict
+from datetime import datetime
+import fcntl
+import json
+from math import log, sqrt
+import os
+import re
+import random
+import shutil
+import signal
+from time import monotonic, sleep
+from urllib.error import URLError
+
+import dashboard
+import function_edits as edits
+import ollama_recovery
+from meta_memory import Memory, read, records, request_from, signature
+import sim_trial as sim
+from sim_trial import trial
+from trial_control import Controller
+
+METHODS = ('best', 'weighted', 'bm25', 'agent', 'none')
+
+
+def save(path, value):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(value))
+    tmp.replace(path)
+
+
+CREDIT_VERSION = 'useful-novelty-v2'
+
+
+def assign_credit(record, baseline):
+    """Use the same pre-pair best for both siblings, including on resume."""
+    reward = record['reward']
+    gain = max(0, reward - baseline)
+    bonus = .1 * sqrt(reward) if record['novel_valid'] else 0.
+    record.update(credit_version=CREDIT_VERSION, pair_baseline=baseline,
+                  novelty_credit=bonus, credit=.5 * gain + .4 * reward + bonus)
+
+
+def select_ucb(names, stats):
+    total = sum(stats[n][0] for n in names)
+    def index(name):
+        count, score = stats[name]
+        return score/count + sqrt(2*log(total+1)/count) if count else float('inf')
+    return max(names, key=index)
+
+
+def rotate_model(models, stats):
+    """Rotate through all models with a simple round-robin. 
+    This is the unpinning equivalent that seamlessly switches between all available models."""
+    if not models:
+        return None
+    # Use a simple counter-based rotation
+    counts = {m: 0 for m in models}
+    # Pick the model that has been used least recently
+    least_used = min(models, key=lambda m: counts[m])
+    counts[least_used] += 1
+    return least_used

@@ -80,9 +80,17 @@ def main():
     sub = cli.add_subparsers(dest='action', required=True)
     run = sub.add_parser('run', help='Launch a trial and live dashboard')
     mutation = sub.add_parser('mutate', help='Probe saved winning parsers without model calls')
-    mutation.add_argument('--books',default='10,14',help='Comma-separated solved book IDs')
+    book_selection = mutation.add_mutually_exclusive_group()
+    book_selection.add_argument('--refresh',action='store_true',help='Measure all saved winners, reusing compatible complete books')
+    book_selection.add_argument('--books',default='10,14',help='Comma-separated solved book IDs')
     mutation.add_argument('--limit',type=int,default=0,help='Maximum mutations per book, 0 for all')
     mutation.add_argument('--resume',action='store_true',help='Continue the pinned mutation plan')
+    sub.add_parser('hurdle',help='Replay adaptive scores in order without running parsers or models')
+    tests = sub.add_parser('testgen',help='Generate synthetic tests for surviving mutations')
+    tests.add_argument('--replay',action='store_true',help='Verify saved discoveries without model calls')
+    tests.add_argument('--attempts',type=int,default=12,help='New model calls in addition to duplicate seed')
+    tests.add_argument('--model',choices=[k for k,v in sim.MODEL_SETS.items() if len(v)==1],
+                       default='qwen3.5:4b')
     lab = sub.add_parser('ddpp', help='Run an isolated token-level synthetic filter benchmark')
     lab.add_argument('--budget',type=int,default=12,help='Candidate masks per synthetic book')
     lab.add_argument('--seeds',type=int,default=10)
@@ -97,14 +105,31 @@ def main():
                       help='New study only: add a diverse SIM retrieval arm')
     meta.add_argument('--rewind',type=int,choices=range(4),
                       help='Extra helper generations for duplicate or near ASTs (0 disables)')
-    meta.add_argument('--parser-tokens', choices=('trial','off'),
-                      help='Compare Ollama draft, spin, multi-spin and fuzz on parser helpers')
+    meta.add_argument('--parser-tokens', choices=('trial','constrained','boundary','off'),
+                      help='DDPP trial (4 arms), constrained (7) or boundary and multi-objective (13)')
     meta.add_argument('--collaboration', choices=('trial','off'),
                       help='Compare targeted cross-model SIM requests with independent edits')
     meta.add_argument('--learn',action='store_true',help='Enable incumbent-based adaptive function search')
     meta.add_argument('--restart-ollama',action='store_true',help='Try systemd recovery after repeated outages')
     meta.add_argument('--embed-model',help='Optional local Ollama model for batched SIM embeddings')
     meta.add_argument('--functions', action='store_true',help='Generate one helper per attempt')
+    meta.add_argument('--solve',type=int,help='Prioritize this book, then work through unsolved books. 0 returns to trials')
+    meta.add_argument('--focus',choices=['pin','nearest','rotate'],help='Pin until solved or stopped, bounded nearest investigation, or rotation')
+    meta.add_argument('--warmup',action=argparse.BooleanOptionalAction,default=None,
+                      help='Calibrate each focused model once on first use, cached across restarts')
+    #meta.add_argument('--focus-model',choices=['qwen2.5-coder:14b','qwen3-coder:30b','gemma4:26b','auto'],
+    meta.add_argument('--focus-model',choices=['qwen2.5-coder:14b','qwen3-coder:30b','gemma4:26b','qwen3.8:27b','auto'],
+                      help='Use one installed Ollama model throughout a pinned/nearest investigation')
+    meta.add_argument('--new-focus',action='store_true',help='Reset the focus counters, preserving the saved parser and mutation history')
+    meta.add_argument('--plan-requests',type=int,choices=range(6),help='Evidence requests per solver plan (default 2)')
+    meta.add_argument('--replay-ast',action='store_true',help='Score the nine saved specialist choices on their original books')
+    meta.add_argument('--replay-typeerrors',action='store_true',help='Repair and rescore the 27 historical TypeErrors before generation')
+    meta.add_argument('--replay-rejected',action='store_true',help='Score recovered focused candidates before generation')
+    meta.add_argument('--evidence-budget',type=int,help='Optional evidence units per repair (default 1200)')
+    meta.add_argument('--test-alpha',type=float,help='Chance of generating an independent second test (default 0.2)')
+    meta.add_argument('--hurdle',choices=('shadow','route'),help='Forecast only or route half of eligible helper choices')
+    meta.add_argument('--refactor-14', action='store_true',
+                      help='Prioritize a bounded functional conversion of solved Book 14')
     meta.add_argument('--handoff', action='store_true',help='Ask the active study to pause, then resume')
     meta.add_argument('--resume', action='store_true')
     meta.add_argument('--no-web', action='store_true')
@@ -120,8 +145,25 @@ def main():
     run.add_argument('--attempts', type=int, default=8, help='Attempts per model (default 8)')
     run.add_argument('--no-web', action='store_true')
     args = cli.parse_args()
+    if args.action=='hurdle':
+        import hurdle
+        from meta_memory import records
+        hurdle.report(records(dashboard.ROOT/'meta-latest'/'scores.jsonl'))
+        return 0
+    if args.action=='testgen':
+        import mutation_tests
+        if args.attempts<0:
+            cli.error('Use a nonnegative attempt count')
+        try:
+            return mutation_tests.run(args)
+        except BlockingIOError:
+            cli.error('Test generation already running')
+        except (OSError,ValueError,KeyError) as exc:
+            cli.error(f'Test generation stopped · {exc}')
     if args.action=='mutate':
         import mutation_trial
+        if args.refresh and (args.resume or args.limit):
+            cli.error('--refresh starts a complete plan. Use --resume alone after interruption.')
         if args.limit<0 or not all(n.isdecimal() for n in args.books.split(',')):
             cli.error('Use numeric book IDs and a nonnegative limit')
         try:
@@ -142,8 +184,20 @@ def main():
         cli.error('Invalid port')
     if args.action == 'meta':
         import meta_trial
+        if args.focus_model and (not args.resume or args.focus not in ('pin','nearest')):
+            cli.error('--focus-model requires --resume and --focus pin or nearest')
+        if (args.focus or args.new_focus) and (not args.resume or args.solve==0):
+            cli.error('--focus requires a resumed solver')
+        if args.solve is not None and (args.solve<0 or not args.resume):
+            cli.error('--solve requires --resume and a nonnegative book number')
+        if args.evidence_budget is not None and args.evidence_budget<0:
+            cli.error('--evidence-budget must be nonnegative')
+        if args.test_alpha is not None and not 0<=args.test_alpha<=1:
+            cli.error('--test-alpha must be between zero and one')
         if args.rewind and args.parser_tokens=='off':
             cli.error('Positive --rewind requires the parser token trial')
+        if args.refactor_14 and not args.resume:
+            cli.error('--refactor-14 requires --resume')
         if args.handoff and not args.resume:
             cli.error('--handoff requires --resume')
         if args.resume and args.portfolio:

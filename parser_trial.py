@@ -80,28 +80,58 @@ def diagnostics(pages):
 # or reference answers. Only the in-memory HTML and the submission go in.
 WORKER = """
 import sys, json, bs4, re, contextlib, io
-code, html = json.load(sys.stdin)
+code, html, contract = json.load(sys.stdin)
 pages = [bs4.BeautifulSoup(s,'html.parser').body for s in html]
 try:
     with contextlib.redirect_stdout(io.StringIO()):
-        scope = dict(bs4=bs4,re=re,BeautifulSoup=bs4.BeautifulSoup)
+        scope = dict(bs4=bs4,re=re,BeautifulSoup=bs4.BeautifulSoup,Tag=bs4.Tag)
         exec(compile(code, '<candidate>', 'exec'), scope)
-        rows = list(scope['extract'](pages))
+        value = scope['extract'](pages)
+        if value is None:
+            kind = 'none'
+            raise TypeError
+        if contract=='list' and not isinstance(value,list):
+            kind = 'list'
+            raise TypeError
+        if contract=='generator' and not isinstance(value,type((x for x in ()))):
+            kind = 'generator'
+            raise TypeError
+        rows = list(value)
+        for row in rows:
+            if isinstance(row,(tuple,list)) and len(row)==3:
+                if isinstance(row[0],bs4.Tag):
+                    kind = 'tag'
+                    raise TypeError
+                if callable(row[0]):
+                    kind = 'method'
+                    raise TypeError
     print(json.dumps(rows))
 except BaseException as exc:
-    print(json.dumps({'error': type(exc).__name__}))
+    tb = exc.__traceback__
+    line = 0
+    while tb:
+        if tb.tb_frame.f_code.co_filename=='<candidate>':
+            line = tb.tb_lineno
+        tb = tb.tb_next
+    print(json.dumps({'error': type(exc).__name__, 'line':line, 'kind':globals().get('kind','')}))
 """
 ERRORS = set('SyntaxError IndentationError ValueError AttributeError IndexError KeyError NameError TypeError ImportError ModuleNotFoundError UnboundLocalError StopIteration'.split())
 
 
 def limits():
-    resource.setrlimit(resource.RLIMIT_CPU, (10, 11))
+    resource.setrlimit(resource.RLIMIT_CPU, (100, 101))
     resource.setrlimit(resource.RLIMIT_AS, (512*1024**2,)*2)
     resource.setrlimit(resource.RLIMIT_FSIZE, (8*1024**2,)*2)
     resource.setrlimit(resource.RLIMIT_CORE, (0,0))
 
 
-def execute(code, html):
+# Process-local counter lets an attempt include setup, screening and transfers.
+executions = 0
+
+
+def execute(code, html, *, diagnostic=None,contract=None):
+    global executions
+    executions += 1
     base = Path(sys.base_prefix)
     import bs4
     site = Path(bs4.__file__).resolve().parents[1]
@@ -114,8 +144,8 @@ def execute(code, html):
     cmd += ['--','/runtime/bin/python3','-B','-S','-c',WORKER]
     with tempfile.TemporaryFile() as output:
         try:
-            proc = subprocess.run(cmd, input=json.dumps([code,html]).encode(), stdout=output,
-                                  stderr=subprocess.DEVNULL, timeout=18, preexec_fn=limits)
+            proc = subprocess.run(cmd, input=json.dumps([code,html,contract]).encode(), stdout=output,
+                                  stderr=subprocess.DEVNULL, timeout=180, preexec_fn=limits)
             output.seek(0)
             if proc.returncode:
                 return 'worker failure'
@@ -126,6 +156,12 @@ def execute(code, html):
             return 'invalid output'
     if isinstance(result, dict):
         error = result.get('error')
+        if diagnostic is not None:
+            line,kind = result.get('line'),result.get('kind')
+            diagnostic.update(line=line if type(line) is int and 0<line<=code.count('\n')+1 else 0,
+                              kind=kind if kind in ('none','tag','method','list','generator') else '')
+        if not isinstance(error,str):
+            return 'candidate exception'
         return error if isinstance(error,str) and error in ERRORS else 'candidate exception'
     return result if isinstance(result, list) else "invalid output"
 
@@ -140,19 +176,25 @@ def score(rows, expected, page_count):
     targets = {(i,w):d for i,w,d in expected}
     keys = {(i,w) for i,w,d in rows}
     matched = keys & targets.keys()
+    occurrences = (Counter((i,w) for i,w,_ in rows) & Counter((i,w) for i,w,_ in expected)).total()
     return dict(expected=len(expected), returned=len(rows),
                 nonempty=sum(bool(w.strip() and d.strip()) for i,w,d in rows),
                 distinct_headwords=len({r[1] for r in rows}),
                 matching_headwords=len({r[1] for r in rows} & {r[1] for r in expected}),
-                correct_page_and_word=len(matched),
+                metric_version='occurrence-v2', correct_page_and_word=len(matched),
+                matched_occurrences=occurrences, distinct_expected_keys=len(targets),
+                distinct_key_recall=len(matched)/max(1,len(targets)),
+                distinct_key_precision=len(matched)/max(1,len(keys)),
                 exact_entries=sum((Counter(map(tuple,rows)) & Counter(expected)).values()),
                 invalid_page=sum(not 0 <= i < page_count for i,w,d in rows),
                 passed=list(map(tuple,rows))==expected)
 
 
-def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=None, logprobs=False, continuation=False):
+def request(prompt, seed=42, temperature=0.2, *, model=MODEL, limit=900, think=None, logprobs=False, continuation=False, schema=None):
     body = dict(model=model, prompt=prompt, stream=False, keep_alive='15m',
                 options=dict(temperature=temperature,seed=seed,num_ctx=4096,num_predict=limit))
+    if schema is not None:
+        body['format'] = schema
     if continuation:
         body['raw'] = True
         body['options']['stop'] = ['\ndef ', '\nclass ', '```', '\n# ']

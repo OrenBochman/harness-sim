@@ -86,7 +86,7 @@ def branch_pool(answer,rows,role,limit,exclude):
 
 
 def resample(trial, model, prompt, role, parts, book, seen, seed, temp, answer, rows,
-             raw, info, budget, usage, add_usage):
+             raw, info, budget, usage, add_usage, boundary=None):
     """Keep the original near edit if exploration produces nothing better separated."""
     refs = [parts[role]]
     for i in trial.failures[book,role]:
@@ -124,6 +124,17 @@ def resample(trial, model, prompt, role, parts, book, seen, seed, temp, answer, 
             verdict = metrics['done_reason']
         elif edit and not plausible(edit,role):
             verdict = 'invalid'
+        if verdict=='fresh' and info.get('constrained'):
+            candidate = {**parts,role:edit}
+            error = edits.contract_error(candidate,role,strict=True)
+            info.setdefault('retry_screens',[]).append(dict(error=error))
+            if not error and boundary:
+                error,_,_ = boundary.check(candidate,info)
+            if error:
+                verdict = error
+            else:
+                info['screened'] = learning.key(candidate)
+                info.pop('survival',None)
         step = dict(mode='suffix' if path else 'helper',seed=retry_seed,temperature=t,
                     intent=intent,raw=text,verdict=verdict,similarity=similarity,
                     input=metrics.get('prompt_eval_count') or 0,output=metrics.get('eval_count') or 0)

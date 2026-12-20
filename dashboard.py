@@ -59,7 +59,7 @@ def research(folder, version):
     """Compact history for the adaptive panels. Refresh after a committed score."""
     fields = ('id book model mutation helper seconds prompt_eval_count eval_count '
               'learning token_trial arm offer_id distinct_credit base_id probe hypothesis returned checks '
-              'improvement passed reject_stage ast_key card_id review cause quality '
+              'improvement passed reject_stage ast_key card_id review cause quality hurdle hurdle_arm cost candidate_delta '
               'precision recall definition_f1 exact_f1 exact_entries expected').split()
     history, metrics = [], {}
     replay = code_value.Replay()
@@ -123,6 +123,9 @@ def mutation_snapshot(folder):
                 state['status'] = 'Interrupted'
             except BlockingIOError:
                 pass
+    state['diagnostics'] = [{k:r.get(k) for k in ('model','book','helper','status',
+                             'diagnostic_gain','kg_per_second','cost')}
+                            for r in records(current/'testgen.jsonl')]
     state.pop('pid',None)
     return state
 
@@ -144,6 +147,7 @@ def snapshot(name='', number='', value=''):
             continue
         row.setdefault('id', len(rows)+1)
         row.setdefault('model', 'qwen2.5-coder:7b')
+        row.setdefault('metric_version','legacy-distinct-v1' if row.get('expected') else 'unscored')
         rows.append(row)
     total = meta.get('total', len(rows))
     progress = {}
@@ -186,6 +190,13 @@ def snapshot(name='', number='', value=''):
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    def handle(self):
+        # The browser can cancel a poll while we serialize a large snapshot.
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
     def do_GET(self):
         if self.headers.get('Host') not in {f'{host}:{self.server.server_port}'

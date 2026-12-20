@@ -1,4 +1,4 @@
-"""One-token counterfactual edits on Ollama helper drafts. Never execute code here."""
+"""One-token counterfactual edits on Ollama helper drafts. All candidate execution goes through isolated workers."""
 import ast
 import builtins
 from collections import Counter, defaultdict, deque
@@ -10,11 +10,18 @@ import warnings
 
 import function_edits as edits
 import learning
+import repair_value
 from meta_memory import read
 from sim_portfolio import diverse
 import sim_trial as sim
 
 ARMS = ('draft', 'spin', 'multi-spin', 'fuzz')
+COMPARISON = 'constrained-v1'
+PAIRED = ARMS + tuple('constrained-'+a for a in ARMS[1:])
+BOUNDARY = 'boundary-v1'
+EXTENDED = PAIRED + tuple(prefix+a for prefix in ('boundary-','pareto-') for a in ARMS[1:])
+SCREEN_LIMIT = 4
+
 PATTERNS = {
     'truth': r'\b(?:True|False|None|not|and|or|is|in)\b|[=<>!]',
     'boundary': r'\d|\[|\]|start|end|slice|first|last',
@@ -107,15 +114,31 @@ def helper(code,role):
 
 
 class TokenTrial:
-    def __init__(self,folder):
+    def __init__(self,folder,comparison=False):
         self.folder = folder
+        self.comparison = comparison
+        self.version = BOUNDARY if comparison=='boundary' else COMPARISON
+        self.value = repair_value.Value()
+        self.boundary_counts = Counter()
         self.counts = Counter()
+        self.comparison_counts = Counter()
+        self.survival = Counter()
         self.failures = defaultdict(lambda:deque(maxlen=12))
         self.success = {}
         self.fuzz = Counter()
         self.results = defaultdict(Counter)
 
     def arm(self,model):
+        if self.version==BOUNDARY:
+            block,index = divmod(self.boundary_counts[model],len(EXTENDED))
+            arms = list(EXTENDED)
+            random.Random(f'{BOUNDARY}/{model}/{block}').shuffle(arms)
+            return arms[index]
+        if self.comparison:
+            block,index = divmod(self.comparison_counts[model],len(PAIRED))
+            arms = list(PAIRED)
+            random.Random(f'{COMPARISON}/{model}/{block}').shuffle(arms)
+            return arms[index]
         block,index = divmod(self.counts[model],len(ARMS))
         arms = list(ARMS)
         random.Random(f'tokens-v1/{model}/{block}').shuffle(arms)
@@ -125,7 +148,17 @@ class TokenTrial:
         key = r['book'],r['helper']
         info = r.get('token_trial')
         if info:
-            self.counts[r['model']] += 1
+            comparison = info.get('comparison')==COMPARISON
+            counts = self.comparison_counts if comparison else self.counts
+            if info.get('comparison')==BOUNDARY:
+                counts = self.boundary_counts
+                if not r.get('reject_stage') and not r.get('error'):
+                    self.value.observe(r['helper'],info.get('objectives'))
+            counts[r['model']] += 1
+            # Estimate the remaining hurdle after a contract pass. Include
+            # sample and integration rejections, never syntactic failures.
+            if info.get('change') and r.get('reject_stage') in (None,'boundary','integration'):
+                self.survival[r['helper'],info['change']['kind'],not r.get('reject_stage')] += 1
             arm = r['mutation']
             stats = self.results[arm]
             stats['attempts'] += 1
@@ -133,7 +166,7 @@ class TokenTrial:
             stats['mutated'] += int(bool(info.get('change')))
             stats['no_probs'] += int(not info['positions'])
             stats['gain'] += r['improvement']
-            if arm=='fuzz' and info.get('change'):
+            if arm in ('fuzz','constrained-fuzz','boundary-fuzz','pareto-fuzz') and info.get('change'):
                 self.fuzz[r['cause'],info['change']['kind'],r['improvement']>0] += 1
         if r.get('ast_key'):
             if r['improvement']>0:
@@ -160,10 +193,17 @@ class TokenTrial:
                 peers[n] = grams(code)
         return bad,peers
 
-    def select(self, answer, rows, role, parts, book, winners, cause, arm, seed, seen):
+    def select(self, answer, rows, role, parts, book, winners, cause, arm, seed, seen, boundary=None):
         raw,_ = sim.candidate(answer)
         draft = edits.replacement(role,sim.fix_joins(raw)[0])
         info = dict(positions=len(rows),pool=0,peers=[],failures=0)
+        pareto = arm.startswith('pareto-')
+        screen = arm.startswith(('boundary-','pareto-'))
+        constrained = screen or arm.startswith('constrained-')
+        if constrained:
+            arm = arm.split('-',1)[1]
+        if screen and boundary is None:
+            raise ValueError('Missing sample for boundary trial')
         if arm=='draft':
             return raw,info
         bad,peers = self.history(book,role,winners)
@@ -208,8 +248,46 @@ class TokenTrial:
         if not pool:
             info['fallback'] = 'no probabilities' if not rows else 'no eligible alternative'
             return raw,info
+        if constrained:
+            # Diversify a bounded shortlist, then re-rank the feasible set.
+            # Keep the control weighting intact outside this branch.
+            anchor = (dict(features=base),1000.)
+            shortlist = diverse([anchor]+pool,SCREEN_LIMIT+1)[1:]
+            viable = []
+            info['screens'] = []
+            for item,weight in shortlist:
+                edit = edits.replacement(role,sim.fix_joins(item['text'])[0])
+                candidate = {**parts,role:edit}
+                error = edits.contract_error(candidate,role,strict=True)
+                kind = item['change']['kind']
+                info['screens'].append(dict(kind=kind,error=error))
+                if error:
+                    if error in ('contract: worker failure','contract: timeout'):
+                        break
+                    continue
+                if screen:
+                    error,_,forecast = boundary.check(candidate,info)
+                    if error:
+                        if error in ('worker failure','timeout'):
+                            break
+                        continue
+                    item['forecast'] = forecast
+                wins = self.survival[role,kind,True]
+                losses = self.survival[role,kind,False]
+                q = (wins+2)/(wins+losses+4)
+                item.update(survival=q,screened=learning.key(candidate))
+                viable.append((item,weight*q))
+            if not viable:
+                info['fallback'] = 'no viable alternative'
+                return raw,info
+            if pareto and all(x['forecast'] is not None for x,_ in viable):
+                info['viable'] = len(viable)
+                viable,info['frontier'] = repair_value.frontier(viable)
+            pool = viable
         # Greedy conditional DPP in token n-gram space, anchored on the incumbent.
         selected = diverse([(dict(features=base),1000.)]+pool,2)
         winner = selected[1][0] if len(selected)>1 else max(pool,key=lambda x:x[1])[0]
+        if constrained:
+            info.update(screened=winner['screened'],survival=winner['survival'])
         info['change'] = winner['change']
         return winner['text'],info

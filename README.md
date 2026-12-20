@@ -1,5 +1,7 @@
 # Harness SIM
 
+[Project specification](PROJECT.md) · [Why the study stalled](STUDY_AUDIT.md) · [Prioritized checklist](TODO.md)
+
 [Continuous multi-book study, pause and resume](experiments/META.md) · `./experiment meta --open`
 
 [Local EPUB lexicons, privacy controls and Parquet lookup](LEXICON.md)

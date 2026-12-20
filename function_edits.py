@@ -122,6 +122,9 @@ def measure(parts, task):
     score = trial.score(rows,expected,len(pages))
     if 'error' in score:
         return dict(error=score['error'])
+    import sim_trial
+    predicted,reference_words = sim_trial.words(rows),sim_trial.words(expected)
+    overlap = (predicted & reference_words).total()
     targets = Counter(expected)
     actual = Counter(map(tuple,rows))
     keys = Counter((i,w) for i,w,d in rows)
@@ -131,6 +134,10 @@ def measure(parts, task):
     normalized = Counter((i,w,norm(d)) for i,w,d in rows)
     reference = Counter((i,w,norm(d)) for i,w,d in expected)
     return dict(expected=len(expected), returned=len(rows), matched=(goal & keys).total(),
+                exact_entries=score['exact_entries'],
+                precision=score['correct_page_and_word']/max(1,len(rows)),
+                recall=score['correct_page_and_word']/len(expected),
+                definition_f1=2*overlap/max(1,predicted.total()+reference_words.total()),
                 exact=(targets & actual).total(), normalized=(normalized & reference).total(),
                 first=bool(actual[expected[0]]), last=bool(actual[expected[-1]]))
 
@@ -190,12 +197,22 @@ PROBES.update({
 })
 
 
-def reject(parts, helper, task, before):
-    probe = ('\n\n'.join(parts.values())+'\n\ndef extract(pages):\n    '+PROBES[helper]
+def contract_error(parts, helper, strict=False):
+    check = PROBES[helper]
+    if strict and helper=='normalize':
+        check += "\n    " + r"ok = ok and normalize('  A.  B!\n C ') == 'A. B! C'"
+    probe = ('\n\n'.join(parts.values())+'\n\ndef extract(pages):\n    '+check
              +"\n    return [(0,'ok','ok')] if ok else []")
     output = trial.execute(probe,['<body><p><b>Alpha</b> rest</p><p>Next</p><p></p></body>'])
     if output != [[0,'ok','ok']]:
-        return 'contract: '+(output if isinstance(output,str) else 'invalid return'), {}
+        return 'contract: '+(output if isinstance(output,str) else 'invalid return')
+
+
+def reject(parts, helper, task, before, *, screened=False):
+    if not screened:
+        error = contract_error(parts,helper)
+        if error:
+            return error, {}
     after = measure(parts,task)
     if 'error' in after:
         return after['error'], after

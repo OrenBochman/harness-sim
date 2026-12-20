@@ -63,14 +63,27 @@ def tests(rows, expected, result):
         return {'error': result['error']}
     refkeys = Counter((i,w) for i,w,d in expected)
     foundkeys = Counter((i,w) for i,w,d in rows)
-    reference = {(i,w):d for i,w,d in expected}
-    observed = {(i,w):d for i,w,d in rows}
-    keys = reference.keys() & observed.keys()
-    spaces = sum(reference[k] != observed[k] and reference[k].split() == observed[k].split()
-                 for k in keys)
-    return dict(missing=(refkeys-foundkeys).total(), extra=(foundkeys-refkeys).total(),
+    # Match exact senses before whitespace-equivalent senses, regardless of row order.
+    ref, found = Counter(map(tuple,expected)), Counter(map(tuple,rows))
+    def normalized(rest):
+        out = Counter()
+        for (i,w,d),count in rest.items():
+            out[i,w,tuple(d.split())] += count
+        return out
+    spaces = (normalized(ref-found) & normalized(found-ref)).total()
+    wrong = (refkeys & foundkeys).total() - (ref & found).total() - spaces
+    def endpoint(j):
+        target = expected[j]
+        if rows and tuple(rows[j])==target:
+            return 'exact'
+        if any(tuple(row)==target for row in rows):
+            return 'misplaced'
+        if target[:2] in foundkeys:
+            return 'wrong definition'
+        return 'missing key'
+    return dict(first=endpoint(0),last=endpoint(-1),missing=(refkeys-foundkeys).total(), extra=(foundkeys-refkeys).total(),
                 duplicates=sum(v for k,v in (foundkeys-refkeys).items() if k in refkeys), whitespace_only=spaces,
-                wrong_text=sum(reference[k]!=observed[k] for k in keys)-spaces,
+                wrong_text=wrong,
                 order_ok=[(i,w) for i,w,_ in rows]==[(i,w) for i,w,_ in expected],
                 first_ok=bool(rows and tuple(rows[0])==expected[0]),
                 last_ok=bool(rows and tuple(rows[-1])==expected[-1]))
@@ -132,7 +145,9 @@ class Study:
         self.rejected = 0
         self.times = Counter()
         self.pulls = Counter()
+        self.last_mode={}
         self.rescored = 0
+        self.investigations = json.loads(read(folder/'issues'/'index.json') or '{}')
         self.research = None
         if config.get('learn'):
             from learning_trial import Research
@@ -163,6 +178,10 @@ class Study:
             if ('error' not in r and r.get('returned') and r['reward'] > 0
                     and r['reward'] > self.modular.get(n,{}).get('reward',0)):
                 self.modular[n] = dict(id=r['id'],reward=r['reward'])
+        mode='focus' if r.get('solve') else 'adaptive' if r.get('learning') else 'functions' if r.get('helper') else 'classic'
+        self.last_mode[mode]=r['id']
+        if (r.get('solve') or {}).get('shadow'):
+            self.last_mode['forecast']=r['id']
         self.turn = r['id']
         self.counts[n] += 1
         self.times[model] += r['seconds']
@@ -205,7 +224,8 @@ class Study:
         self.memory.add(self.folder,r,r['layout'],read(self.folder/f'book-{n}.txt'))
 
     def summary(self):
-        return dict(learning=self.research.summary() if self.research else {},
+        from focused_patch import capabilities
+        return dict(capabilities=capabilities(self.config,self.last_mode),investigations=self.investigations,learning=self.research.summary() if self.research else {},
                     function_attempts=sum(self.edit_counts.values()),fast_failures=self.rejected,
                     modular=self.modular,credit_version='incumbent-v3' if self.research else CREDIT_VERSION, rescored=self.rescored,
                     attempts=self.turn, solved=len(self.winners), books=len(self.config['sources']),
@@ -433,23 +453,62 @@ def run(args, monitor):
                 raise ValueError('No saved references')
             config = dict(meta=True,portfolio=args.portfolio,models=sim.MODEL_SETS[args.model],sources=ids,
                           seconds=args.block_seconds,mode='continuous')
+        if getattr(args,'hurdle',None):
+            config.update(hurdle=args.hurdle,learn=True,functions=True,mode='adaptive edits')
+        if getattr(args,'refactor_14',False):
+            config.update(learn=True,functions=True,mode='adaptive edits')
         if args.functions:
             config.update(functions=True,mode='function edits')
         if getattr(args,'rewind',None) is not None:
             config['rewind'] = args.rewind
-            if args.rewind:
+            if args.rewind and config.get('parser_tokens') not in ('constrained','boundary'):
                 config['parser_tokens'] = 'trial'
         if getattr(args,'parser_tokens',None):
             config['parser_tokens'] = args.parser_tokens
         if getattr(args,'collaboration',None):
             config['collaboration'] = args.collaboration
         if (getattr(args,'learn',False) or config.get('collaboration')=='trial'
-                or config.get('parser_tokens')=='trial'):
+                or config.get('parser_tokens') in ('trial','constrained','boundary')):
             config.update(learn=True,functions=True,mode='adaptive edits')
         if getattr(args,'embed_model',None):
             config['embedding'] = args.embed_model
         if getattr(args,'restart_ollama',False):
             config['restart_ollama'] = True
+        if getattr(args,'solve',None) is not None:
+            if args.solve and str(args.solve) not in config['sources']:
+                raise ValueError('No saved reference for this book')
+            if args.solve != config.get('solve'):
+                config.pop('focus_id',None)
+            config['solve'] = args.solve
+        focus=getattr(args,'focus',None)
+        if getattr(args,'warmup',None) is not None:
+            config['warmup']=args.warmup
+        chosen=getattr(args,'focus_model',None)
+        if chosen=='auto' or focus=='rotate':
+            config.pop('focus_model',None)
+        elif chosen:
+            config.pop('focus_model',None)  # Unpin: allow UCB rotation
+        if focus or getattr(args,'new_focus',False):
+            if not config.get('solve'):
+                raise ValueError('Start focused mode with --solve BOOK')
+            if focus and config.get('focus')!=focus:
+                config.pop('focus_id',None)
+            if focus:
+                config['focus']=focus
+            if getattr(args,'new_focus',False):
+                config.pop('focus_id',None)
+        if config.get('solve') and config.get('focus','rotate')!='rotate':
+            config.setdefault('focus_id',datetime.now().isoformat())
+        if config.get('solve'):
+            config.update(learn=True,mode='focused repairs')
+            config['replay_ast'] = getattr(args,'replay_ast',False)
+            config['replay_typeerrors'] = getattr(args,'replay_typeerrors',False)
+            config['replay_rejected'] = getattr(args,'replay_rejected',False)
+            for name,default in [('plan_requests',2),('test_alpha',.2),('evidence_budget',1200)]:
+                value = getattr(args,name,None)
+                config[name] = config.get(name,default) if value is None else value
+        elif getattr(args,'solve',None)==0:
+            config['mode'] = 'adaptive edits'
         config['pid'] = os.getpid()
         save(folder/'run.json',config)
         for name in ('latest','meta-latest'):
@@ -472,12 +531,38 @@ def run(args, monitor):
                     log.seek(0,2)
                 study = Study(folder,config,report)
                 save(folder/'progress.json',study.summary())
+                if study.research and not (config.get('solve') and config.get('focus','rotate')!='rotate') and (getattr(args,'refactor_14',False) or
+                                       (folder/'refactor-14.json').is_file()):
+                    import refactor14
+                    try:
+                        refactor14.priority(study,getattr(args,'refactor_14',False))
+                    except (URLError, TimeoutError, ConnectionError) as exc:
+                        report(f'B14 refactor interrupted ({type(exc).__name__}) · keeping original')
+                solver = None
+                if config.get('solve'):
+                    from solve_mode import Solver
+                    solver = Solver(study)
+                    if study.investigations.get('active'):
+                        study.investigations['shadow']=solver.value.summary()
+                        save(folder/'progress.json',study.summary())
+                    report('Sensitivity prior · '+(solver.design.prior_id or 'neutral'))
+                    report(f"Focused repairs · priority B{config['solve']} · DDPP schedules suspended")
                 goal = study.turn+args.attempts if args.attempts else None
                 failures = 0
                 last_restart = float('-inf')
                 while not (folder/'STOP').exists() and (goal is None or study.turn < goal):
                     try:
-                        study.attempt(log,events)
+                        if solver:
+                            if not solver.attempt(log,events):
+                                if solver.pause:
+                                    report(solver.pause)
+                                    (folder/'stopped').write_text(solver.pause)
+                                    break
+                                report('No remaining available unsolved books')
+                                (folder/'complete').write_text(str(study.turn))
+                                break
+                        else:
+                            study.attempt(log,events)
                         failures = 0
                     except (URLError,TimeoutError,ConnectionError) as error:
                         failures += 1

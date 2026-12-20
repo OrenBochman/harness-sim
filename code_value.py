@@ -33,7 +33,7 @@ class Replay:
 
     def observe(self,r):
         x = r.get('edit_features')
-        if not x or 'value_target' not in r:
+        if not x or r.get('value_target') is None or r.get('reject_stage') or r.get('error'):
             return None
         before = self.model.predict(x)
         weights = {k:self.model.weights[k] for k in x}
@@ -47,8 +47,7 @@ class Replay:
         if not self.edits:
             return None
         if number not in self.edits:
-            number = next((i for i in reversed(self.edits) if metrics[i].get('passed')),
-                          next(reversed(self.edits)))
+            number = next(reversed(self.edits))
         r = metrics[number]
         parent = metrics.get(r.get('base_id')) if r.get('base_id') else baselines.get(r['book'])
         x,w = self.edits[number]
