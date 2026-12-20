@@ -54,7 +54,7 @@ nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-
 #mutItems pre{margin:6px 0;background:#10191a;padding:6px 10px}#mutItems{max-height:255px;margin-bottom:12px}
 </style>
 <header><h1><b>SIM</b> / Experiment monitor</h1><select id="runs" aria-label="Run"></select></header>
-<section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small></div>
+<section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small><small id="freshness" aria-live="polite"></small></div>
 <progress id="bar" value="0" max="1"></progress>
 <details id="overview" open><summary>Model summary · all phases in recent history</summary><div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></details></section>
 <section id="study" hidden style="margin-top:16px"><h2>Harness study</h2>
@@ -220,7 +220,7 @@ The last mutation draw only includes compatible leaves and uses screen results a
 </section>
 <section>
  <div class="line"><h2>Book heatmap</h2><small>Current incumbents · all attempts &nbsp; <span class="scale"></span> 0 → 100%</small></div>
- <small>Each row uses one parser. Select a book to filter the SIM feed. A dash means the metric is unavailable.</small>
+ <small>Each row uses one parser. Select a book to filter the SIM feed. Quality is the persisted incumbent score; component metrics appear when their scored receipt is in view.</small>
  <div class="scroll board" id="heatBox"><table><thead><tr><th>Book</th><th>Incumbent</th><th>Precision</th><th>Recall</th><th>Definition F1</th><th>Exact F1</th><th>Quality</th><th>Exact / expected</th><th>State</th></tr></thead><tbody id="heat"></tbody></table></div>
 </section>
 <div class="grid">
@@ -286,9 +286,14 @@ function leaderboard(id,title,field,rows,p,credits,transfers){
 function heatmap(data,books){
  const p=data.progress,l=p.learning;put('heat','');
  const available=new Map(data.rows.map(r=>[r.id,r]));
+ const latestByBook=new Map();
+ for(const row of data.rows){
+  if(row.book!=null && (row.precision!=null||row.recall!=null||row.exact_f1!=null)) latestByBook.set(String(row.book),row);
+ }
  for(const n of books){
-  const win=p.winners?.[n],base=l.incumbents[n],r=data.analytics?.best?.[n]||available.get(base?.id);
-  const values=win?[1,1,1,1,1]:[r?.precision,r?.recall,r?.definition_f1,r?.exact_f1,base?.score];
+  const win=p.winners?.[n],base=l.incumbents[n],r=data.analytics?.best?.[n]||available.get(base?.id)||latestByBook.get(String(n));
+  const persistedScore=Number.isFinite(Number(p.best?.[n]))?Number(p.best[n]):base?.score;
+  const values=win?[1,1,1,1,1]:[r?.precision,r?.recall,r?.definition_f1,r?.exact_f1,persistedScore];
   const label=win?(win.id?'#'+win.id:'Replay'):base?(base.id?'#'+base.id:'Scaffold'):'–';
   const pair=win&&win.id!==base?.id?'All':r?.expected!=null?(r.exact_entries||0)+' / '+r.expected:'–';
   const tr=row('heat',['',label,...values.map(percent),pair,win?'Solved':base?'Open':'Pending']);
@@ -622,6 +627,7 @@ let latestData,reviewLimit=25,renderKey='';
 function renderFeed(){
  const selected=el('reviewBook').value;
  const reviews=(latestData.analytics?.history||latestData.rows).filter(r=>r.review?.probe&&(!selected||String(r.book)===selected)).reverse();
+ el('outgoing').hidden=!reviews.length;
  put('feedNote',reviews.length+' reviews · after gains or every fourth stall · independent of ranking window');
  put('feed','');
  for(const r of reviews.slice(0,reviewLimit)){
@@ -780,6 +786,9 @@ function plotValues(rows,selected,focused=false){
 }
 function renderDDPP(data){
  const history=data.analytics?.history||[];
+ const hasTrial=history.some(r=>r.token_trial?.comparison);
+ el('ddpp').hidden=!hasTrial;
+ if(!hasTrial)return;
  const version=el('ddTrial').value||history.findLast(r=>r.token_trial?.comparison)?.token_trial.comparison||'boundary-v1';
  const extended=version==='boundary-v1',size=extended?13:7;
  const all=history.filter(r=>r.token_trial?.comparison===version);
@@ -1010,11 +1019,16 @@ for(const id of ['mutBook','mutGroup','mutSort'])el(id).onchange=()=>{mutSelecti
 async function update(){
  if(busy)return;busy=true;
  try{
- const loadState=async value=>(await fetch('/state?'+new URLSearchParams({run,at,value}))).json();
+ const loadState=async value=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{return await (await fetch('/state?'+new URLSearchParams({run,at,value}),{signal:controller.signal})).json()}
+  finally{clearTimeout(timer)}
+ };
  // Already-running monitors still default to the last solution. Request
  // the scored ID explicitly, reusing it until another helper is scored.
  const selection=JSON.stringify([run,at,valueId,valueScope]);
- let data=await loadState(valueId||latestScored(latestData)||'');
+ let data=null;
+ data=await loadState(valueId||latestScored(latestData)||'');
  const desired=valueId||latestScored(data);
  if(desired && data.analytics?.codeValue && Number(desired)!==data.analytics.codeValue.id){
   if(valueId&&!data.analytics.history.some(r=>r.value&&r.id===Number(valueId))){
@@ -1028,8 +1042,12 @@ async function update(){
  if(last!==data.runs.join('|')){
  el('runs').replaceChildren(new Option('Follow newest run',''),...data.runs.map(r=>new Option(r,r)));
  el('runs').value=run;last=data.runs.join('|')}
- put('status',status+' · '+rows.length+' / '+total+' attempts');
+ const latestId=rows.at(-1)?.id||current;
+ put('status',status+' · '+rows.length+' / '+total+' attempts'+
+   (at&&Number(at)!==Number(latestId)?' · viewing #'+current+' · latest #'+latestId:'') );
  put('info',name+' · '+(meta.mode||'archive')+' · updated '+new Date().toLocaleTimeString());
+ put('freshness',data.analytics?.archive_complete===false?
+   'Live tail · '+(data.analytics.history_limit||60)+' rows · sections update as new records land':'Full archive · cached until source changes');
  el('bar').max=total||1;el('bar').value=rows.length;
  el('study').hidden=!meta.meta;
  if(meta.meta){
@@ -1134,8 +1152,9 @@ async function update(){
  if(active?.review?.probe)el('decision').textContent+='\nOutgoing SIM · '+[active.review.hypothesis,active.review.coder,!h&&active.review.harness].filter(Boolean).join(' · ');
  put('notes',data.notes||'No SIM message recorded.');
  put('path','experiments/runs/'+name+'/');put('log',data.log.join('\n')||'See scores.jsonl for archived results.');
- }catch(error){console.error(error);put('status','Monitor update failed · retrying')}finally{busy=false}
+ }catch(error){console.error(error);put('status',error.name==='AbortError'?'Monitor timed out · retrying':'Monitor update failed · retrying');put('freshness','Waiting for the next poll')}
+ finally{busy=false;clearTimeout(window.dashboardPoll);window.dashboardPoll=setTimeout(update, data?.analytics?.archive_complete===false?5000:15000)}
 }
 el('runs').onchange=()=>{run=el('runs').value;at='';valueId=valueScope=valueKey='';update()};
-el('live').onclick=()=>{at='';valueId='';update()};update();setInterval(update,3000)
+el('live').onclick=()=>{at='';valueId='';update()};update()
 </script></html>

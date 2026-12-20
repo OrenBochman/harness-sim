@@ -11,6 +11,7 @@ import sim_trial
 import structural
 import sensitivity_prior
 import repair_operators as ops
+import offline_variant_generator
 
 VERSION=2
 LIMIT=10
@@ -230,9 +231,8 @@ def diagnose(local,pages):
 
 def pool_for(local,info,pages):
     pool={}
-    for family,helper,label,code,evidence in proposals(local,info):
-        if not code or code==local.old:
-            continue
+    for family,helper,label,code,evidence in offline_variant_generator.generate(
+            local,info,proposals,seen=seen):
         key=sim_trial.fingerprint(code)
         if key!=sim_trial.fingerprint(local.old):
             pool.setdefault(key,dict(family=family,helper=helper,name=label,code=code,key=key,evidence=evidence))

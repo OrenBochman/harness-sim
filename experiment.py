@@ -120,6 +120,9 @@ def main():
     #meta.add_argument('--focus-model',choices=['qwen2.5-coder:14b','qwen3-coder:30b','gemma4:26b','auto'],
     meta.add_argument('--focus-model',choices=['qwen2.5-coder:14b','qwen3-coder:30b','gemma4:26b','qwen3.8:27b','auto'],
                       help='Use one installed Ollama model throughout a pinned/nearest investigation')
+    meta.add_argument('--hopper',action='store_true',help='Use graceful per-substep model hopping weighted by win chance / time')
+    meta.add_argument('--thinking-model',choices=['qwen3.8:27b','qwen3-coder:30b','gemma4:26b'],
+                      help='Model reserved for planning substeps; planning calls enable thinking')
     meta.add_argument('--new-focus',action='store_true',help='Reset the focus counters, preserving the saved parser and mutation history')
     meta.add_argument('--plan-requests',type=int,choices=range(6),help='Evidence requests per solver plan (default 2)')
     meta.add_argument('--replay-ast',action='store_true',help='Score the nine saved specialist choices on their original books')

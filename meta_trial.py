@@ -472,6 +472,10 @@ def run(args, monitor):
             config.update(learn=True,functions=True,mode='adaptive edits')
         if getattr(args,'embed_model',None):
             config['embedding'] = args.embed_model
+        if getattr(args,'hopper',False):
+            config['hopper'] = True
+        if getattr(args,'thinking_model',None):
+            config['thinking_model'] = args.thinking_model
         if getattr(args,'restart_ollama',False):
             config['restart_ollama'] = True
         if getattr(args,'solve',None) is not None:
@@ -487,7 +491,7 @@ def run(args, monitor):
         if chosen=='auto' or focus=='rotate':
             config.pop('focus_model',None)
         elif chosen:
-            config.pop('focus_model',None)  # Unpin: allow UCB rotation
+            config['focus_model'] = chosen
         if focus or getattr(args,'new_focus',False):
             if not config.get('solve'):
                 raise ValueError('Start focused mode with --solve BOOK')

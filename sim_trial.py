@@ -137,9 +137,12 @@ def candidate(answer):
     return code, ' '.join(idea.split())[:72]
 
 
-def generate(model, text, seed, temp, limit=560, *, logprobs=False, continuation=False, schema=None):
+def generate(model, text, seed, temp, limit=560, *, logprobs=False, continuation=False, schema=None, think_override=None):
     repeats = 0
-    think = False if model.startswith(('gemma4', 'qwen3.5', ORNITH)) else None
+    # qwen3.8 spends a small coding budget in hidden reasoning unless this is
+    # disabled. Planning can explicitly opt back into thinking.
+    think = (False if model.startswith(('gemma4', 'qwen3.5', 'qwen3.8', ORNITH)) else None
+             if think_override is None else think_override)
     options = dict(logprobs=True) if logprobs else {}
     if schema is not None:
         options['schema'] = schema
@@ -160,7 +163,9 @@ def generate(model, text, seed, temp, limit=560, *, logprobs=False, continuation
                 message = exc.read(4096).lower() if exc.code==500 or logprobs else b''
                 if (logprobs and exc.code in (400,422,500)
                         and (b'logprob' in message or b'log prob' in message)):
-                    answer,usage = generate(model,text,seed+repeats,temp,limit)
+                    answer,usage = generate(model,text,seed+repeats,temp,limit,
+                                            logprobs=logprobs,continuation=continuation,
+                                            schema=schema,think_override=think_override)
                     usage['probability_rejected'] = True
                     usage['repeat_aborts'] = repeats+usage.get('repeat_aborts',0)
                     return answer,usage

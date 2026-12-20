@@ -26,6 +26,7 @@ import implementation as impl
 import ast_repairs as library
 import soup_feedback
 import skill_session as skills
+import hopper
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -150,6 +151,8 @@ class Solver:
         self.design=design.Design(s.folder)
         self.screened=set()
         self.worker_failures=Counter()
+        self.model_failures=Counter()
+        self.hopper = hopper.GracefulHopper(s.models, seed=17)
         self.calibration=warmup.Calibration(s.folder)
         self.load_cost=Counter()
         self.working_cost=Counter()
@@ -248,6 +251,12 @@ class Solver:
                 r=dict(r,review=checked,solve=dict(card,report=report))
         self.index(r)
         n,card = r['book'],r['solve']
+        self.hopper.observe(r.get('model'), r.get('improvement',0)>0, r.get('seconds',0))
+        if (r.get('error')=='invalid parser' and
+                card.get('pipeline',{}).get('rejection') in ('incomplete helper','incomplete repair')):
+            self.model_failures[n,r.get('model')] += 1
+        elif r.get('passed'):
+            self.model_failures[n,r.get('model')] = 0
         incumbent=self.best.get(n)
         if (card['accepted'] and card.get('investigation') and incumbent and
                 card.get('parent')==incumbent['id'] and surplus_regression(incumbent,r)):
@@ -480,10 +489,16 @@ class Solver:
         model_order = sorted(s.models,key=lambda m:('qwen2.5-coder' not in m,'ornith' not in m,'9b' not in m))
         if self.focus.enabled and s.config.get('focus_model'):
             model=s.config['focus_model']
-        elif self.model in model_order and self.model_turns<self.block_size(self.model):
+        elif (self.model in model_order and self.model_turns<self.block_size(self.model)
+              and self.model_failures[n,self.model] < 3):
             model = self.model
         else:
             pool = [m for m in model_order if m!=self.model] or model_order
+            blocked = {m for m in pool if self.model_failures[n,m] >= 3}
+            if blocked and len(blocked) < len(pool):
+                pool = [m for m in pool if m not in blocked]
+                s.report(f'B{n} · circuit breaker · paused '+', '.join(sorted(blocked))+
+                         ' after three incomplete-helper failures')
             def yield_rate(m):
                 if s.config.get('warmup'):
                     forecast=self.calibration.forecast(m)
@@ -491,6 +506,10 @@ class Solver:
                     return forecast['probability']/seconds
                 return (self.earned[m]+.02)/(self.spent[m]+60)
             model = max(pool,key=yield_rate)
+        if s.config.get('hopper') and not replay and not s.config.get('focus_model'):
+            model = self.hopper.choose(model_order,
+                                       self.calibration.forecast if s.config.get('warmup') else None,
+                                       current=self.model)
         if replay:
             model = source['model']
         usage = Counter(prompt_eval_count=0,eval_count=0,calls=0)
@@ -500,27 +519,43 @@ class Solver:
         def call(role,prompt,form,limit,temperature=.25):
             if (s.folder/'STOP').exists():
                 raise KeyboardInterrupt
+            planning = role in {'planner','test','harness','mutation inventor','runtime specialist'}
+            candidates = list(s.models)
+            thinking_model = s.config.get('thinking_model')
+            if thinking_model in candidates and planning:
+                candidates = [thinking_model]
+            call_model = model
+            if s.config.get('hopper') or (planning and thinking_model):
+                call_model = self.hopper.choose(candidates,
+                    self.calibration.forecast if s.config.get('warmup') else None,
+                    current=model)
+            think = True if planning and (s.config.get('hopper') or thinking_model) else None
             if not model_info and not replay:
                 cal=self.calibration
                 if s.config.get('warmup'):
-                    offset=len(cal.samples.get(model,[]))
-                    cal.run(model,sim.generate,meta.save,s.report,lambda:(s.folder/'STOP').exists())
-                    fresh=cal.samples[model][offset:]
+                    offset=len(cal.samples.get(call_model,[]))
+                    cal.run(call_model,sim.generate,meta.save,s.report,lambda:(s.folder/'STOP').exists())
+                    fresh=cal.samples[call_model][offset:]
                     if fresh:
                         model_info['warmup_cost']={k:sum(x[k] for x in fresh) for k in ('input','output','load','seconds')}
                         for probe in fresh:
                             add_usage(usage,dict(prompt_eval_count=probe['input'],eval_count=probe['output'],
                                                 load_duration=round(probe['load']*1e9),total_duration=round(probe['seconds']*1e9)))
-                model_info['forecast']=cal.forecast(model)
-            s.report(f'#{i} · B{n} · {model} · {role}')
+                model_info['forecast']=cal.forecast(call_model)
+            s.report(f'#{i} · B{n} · {call_model} · {role}')
             meter = (f'Evidence units {session.left}/{session.allowance}. '
                      f'Current estimate {skills.units(prompt)} input units. Prior input tokens {usage["prompt_eval_count"]}. Be concise.\n')
             prompt = meter+prompt
-            answer,u = sim.generate(model,prompt,150000+i*32+len(calls),temperature,limit,schema=form)
+            started=monotonic()
+            answer,u = sim.generate(call_model,prompt,150000+i*32+len(calls),temperature,limit,schema=form,
+                                    think_override=think)
             add_usage(usage,u)
-            calls.append(dict(role=role,preview=prompt[:480],preview_clipped=len(prompt)>480,
+            calls.append(dict(role=role,model=call_model,thinking=think,preview=prompt[:480],preview_clipped=len(prompt)>480,
                               prompt_hash=fp.digest(prompt),schema_version=2,stop=u.get('done_reason'),limit=limit,tokens=u.get('eval_count',0),input_tokens=u.get('prompt_eval_count',0),
                               estimated_input=skills.units(prompt),remaining=session.left))
+            if s.config.get('hopper'):
+                self.hopper.observe(call_model, bool(answer.strip()) and (form is None or bool(unpack(answer))),
+                                    monotonic()-started, switched=call_model!=model)
             return answer
         def ask(role,prompt,form,limit):
             obj = unpack(call(role,prompt,form,limit))
@@ -785,7 +820,11 @@ class Solver:
                 prompt = prompt.replace('\nPrevious SIM ', '\nEvidence '+evidence+'\nPrevious SIM ',1)
             if local and local.target:
                 role='local coder'
-                limit=560
+                # Small models usually fit a helper in 560 tokens. Larger
+                # models tend to explain before emitting code, so give them
+                # enough room to finish the function rather than guaranteeing
+                # a truncated, unparsable patch.
+                limit=1100 if model in ('qwen3.8:27b','qwen3-coder:30b','gemma4:26b') else 560
                 evidence=session.render(1350,for_code=True)
                 trace['prediction']=plan.get('prediction') or plan.get('edit')
                 if stalled:
@@ -814,6 +853,21 @@ class Solver:
             if local and local.target:
                 if pipeline['truncated'] and not abstain:
                     diagnostic='incomplete helper'
+                if diagnostic and not abstain:
+                    pipeline.update(repair=True,diagnostic=diagnostic)
+                    repair_limit = 1100 if model in ('qwen3.8:27b','qwen3-coder:30b','gemma4:26b') else 850
+                    fix = call('implementation recovery',
+                        'Repair the incomplete helper below. Return only a complete bare Python function '
+                        'with the original signature, no imports, Markdown or explanation. Keep the change '
+                        'concise and preserve the working behavior.\n'+local.prompt()+
+                        '\nIncomplete candidate:\n'+(code or raw)[:3600],None,repair_limit,.35)
+                    repaired = fp.patch(old,local.target,recovery.normalize(fix)[0]) or ''
+                    repair_call = calls[-1]
+                    if repaired and repair_call['stop']!='length' and repair_call['tokens']<repair_limit:
+                        code,diagnostic = repaired,None
+                        pipeline['truncated_repaired'] = True
+                    else:
+                        diagnostic = 'incomplete repair'
             elif diagnostic or pipeline['truncated']:
                 pipeline.update(repair=True,diagnostic=diagnostic or 'output limit')
                 fix = call('implementation repair',

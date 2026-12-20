@@ -6,11 +6,19 @@ import code_value
 from functools import lru_cache
 import json
 import os
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(__file__).resolve().parent/'experiments'/'runs'
 HTML = Path(__file__).with_name('dashboard.html')
+_SNAPSHOT_CACHE = {}
+_SNAPSHOT_CACHE_LIMIT = 8
+_MUTATION_CACHE = {}
+_MUTATION_CACHE_LIMIT = 4
+_LIVE_HISTORY_LIMIT = 60
+_ARCHIVE_CACHE = {}
+_ARCHIVE_LOCK = threading.Lock()
 
 
 def read(path):
@@ -34,6 +42,15 @@ def tail(path, limit):
     return chunk.decode(errors='replace').splitlines()[-limit:]
 
 
+def file_signature(path):
+    """Cheap change detection used by the live monitor."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
 def records(path):
     if path.is_symlink() or not path.is_file():
         return
@@ -45,6 +62,117 @@ def records(path):
                 continue  # An append may still be in progress.
 
 
+def limited_records(path, limit):
+    """Decode only the recent ledger tail for a live monitor response."""
+    for line in tail(path, limit):
+        try:
+            yield json.loads(line)
+        except json.JSONDecodeError:
+            continue
+
+
+def dashboard_row(row):
+    """Keep the monitor payload small without changing the on-disk ledger.
+
+    Solver receipts contain full fishbone histories and generated artifacts.
+    Those are useful to the worker, but sending them for every recent row made
+    the dashboard response tens of megabytes.  The UI only needs the compact
+    receipt fields and the current issue/pipeline summary.
+    """
+    result = dict(row)
+    solve = row.get('solve')
+    if not isinstance(solve, dict):
+        return result
+    compact = dict(solve)
+    harness = compact.get('harness')
+    if isinstance(harness, dict):
+        compact['harness'] = {k:harness.get(k) for k in ('active','issue','resolved')}
+    investigation = compact.get('investigation')
+    if isinstance(investigation, dict):
+        compact['investigation'] = {k:investigation.get(k) for k in
+                                    ('id','action','decision','helper','next_probe','reason','residual')}
+    compact.pop('charts', None)
+    result['solve'] = compact
+    return result
+
+
+def _research_fields():
+    return ('id book model mutation helper seconds prompt_eval_count eval_count '
+            'learning token_trial arm offer_id distinct_credit base_id probe hypothesis returned checks '
+            'improvement passed reject_stage ast_key card_id review cause quality hurdle hurdle_arm cost candidate_delta '
+            'precision recall definition_f1 exact_f1 exact_entries expected').split()
+
+
+def _append_research(cache, row):
+    if not row.get('helper'):
+        return
+    item = {k:row[k] for k in _research_fields() if k in row}
+    cache['metrics'][row['id']] = item
+    if row.get('learning'):
+        item['value'] = cache['replay'].observe(row)
+        item['error'] = bool(row.get('error'))
+        item['ast_key'] = bool(item.get('ast_key'))
+        if row.get('mutation') == 'diverse':
+            item['pool'] = pool_size(cache['folder'],row['id'])
+        cache['history'].append(item)
+
+
+def _scan_archive(folder):
+    """Build or incrementally extend the compact SIM archive cache."""
+    key = folder.name
+    with _ARCHIVE_LOCK:
+        cache = _ARCHIVE_CACHE.get(key)
+        if cache and cache.get('scanning'):
+            return cache
+        if cache and cache.get('ready'):
+            try:
+                size = (folder/'scores.jsonl').stat().st_size
+            except OSError:
+                return cache
+            if size <= cache['offset']:
+                return cache
+            cache['scanning'] = True
+        else:
+            cache = dict(folder=folder, history=[], metrics={}, replay=code_value.Replay(),
+                         offset=0, ready=False, scanning=True)
+            _ARCHIVE_CACHE[key] = cache
+    try:
+        path = folder/'scores.jsonl'
+        with path.open() as stream:
+            stream.seek(cache['offset'])
+            for line in stream:
+                try:
+                    _append_research(cache,json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+            cache['offset'] = stream.tell()
+        cache['traces'] = sim_links.lineage(cache['history'],cache['metrics'])
+        cache['ready'] = True
+    finally:
+        with _ARCHIVE_LOCK:
+            cache['scanning'] = False
+    return cache
+
+
+def _start_archive_scan(folder):
+    key = folder.name
+    with _ARCHIVE_LOCK:
+        cache = _ARCHIVE_CACHE.get(key)
+        if cache and (cache.get('ready') or cache.get('scanning')):
+            return cache
+        cache = dict(folder=folder, history=[], metrics={}, replay=code_value.Replay(),
+                     offset=0, ready=False, scanning=False)
+        _ARCHIVE_CACHE[key] = cache
+    def worker():
+        try:
+            _scan_archive(folder)
+        except (OSError, ValueError, TypeError):
+            with _ARCHIVE_LOCK:
+                cache['scanning'] = False
+    threading.Thread(target=worker,name='dashboard-archive-scan',daemon=True).start()
+    return cache
+
+
 @lru_cache(maxsize=4096)
 def pool_size(folder, number):
     try:
@@ -54,16 +182,22 @@ def pool_size(folder, number):
         return None
 
 
-@lru_cache(maxsize=2)
-def research(folder, version):
-    """Compact history for the adaptive panels. Refresh after a committed score."""
+@lru_cache(maxsize=4)
+def research(folder, version, limit=0):
+    """Compact history for the adaptive panels.
+
+    The live monitor deliberately uses a bounded tail. Full replay remains
+    available when an archived run is selected, while a running study becomes
+    responsive even when its score ledger contains thousands of attempts.
+    """
     fields = ('id book model mutation helper seconds prompt_eval_count eval_count '
               'learning token_trial arm offer_id distinct_credit base_id probe hypothesis returned checks '
               'improvement passed reject_stage ast_key card_id review cause quality hurdle hurdle_arm cost candidate_delta '
               'precision recall definition_f1 exact_f1 exact_entries expected').split()
     history, metrics = [], {}
     replay = code_value.Replay()
-    for r in records(folder/'scores.jsonl'):
+    source = records(folder/'scores.jsonl') if not limit else limited_records(folder/'scores.jsonl', limit)
+    for r in source:
         if not r.get('helper'):
             continue
         item = {k:r[k] for k in fields if k in r}
@@ -80,7 +214,17 @@ def research(folder, version):
 
 def analytics(folder, progress, number=None):
     version = (folder/'scores.jsonl').stat().st_mtime_ns
-    history, metrics, traces, replay = research(folder, version)
+    live = active_study(folder)
+    archive = _scan_archive(folder) if not live else _start_archive_scan(folder)
+    if live and archive.get('ready'):
+        archive = _scan_archive(folder)
+    if archive.get('ready'):
+        history, metrics, traces, replay = (archive['history'], archive['metrics'],
+                                           archive.get('traces',{}), archive['replay'])
+        archive_status = 'ready'
+    else:
+        history, metrics, traces, replay = research(folder, version, _LIVE_HISTORY_LIMIT if live else 0)
+        archive_status = 'warming'
     baselines = {r['book']:r for r in records(folder/'baselines.jsonl')}
     best = {}
     for n, ref in progress['learning']['incumbents'].items():
@@ -92,7 +236,19 @@ def analytics(folder, progress, number=None):
                  for r in records(folder/'transfers.jsonl')]
     chart = read(folder/'hypotheses.md').partition('```mermaid')[2].partition('```')[0].strip()
     detail = replay.detail(folder,metrics,baselines,number)
-    return dict(codeValue=detail,traces=traces, history=history, best=best, transfers=transfers, chart=chart)
+    return dict(codeValue=detail,traces=traces, history=history, best=best, transfers=transfers, chart=chart,
+                archive_complete=not live or archive_status=='ready', history_limit=_LIVE_HISTORY_LIMIT if live else None,
+                archive_status=archive_status, archive_attempts=len(history))
+
+
+def snapshot_signature(folder):
+    """Files which can affect the JSON returned to a browser poll."""
+    paths = [folder/'run.json', folder/'scores.jsonl', folder/'progress.json',
+             folder/'issues'/'index.json', folder/'run.log', ROOT/'.meta.lock']
+    mutation = ROOT/'mutations'/'latest'
+    if mutation.is_symlink() or mutation.is_dir():
+        paths.extend((mutation/'snapshot.json', mutation/'testgen.jsonl'))
+    return tuple(file_signature(path) for path in paths) + (('active', active_study(folder)),)
 
 
 def active_study(folder):
@@ -113,6 +269,11 @@ def mutation_snapshot(folder):
     current = (root/'latest').resolve()
     if root.is_symlink() or current.parent!=root.resolve():
         return None
+    signature = (file_signature(current/'snapshot.json'), file_signature(current/'testgen.jsonl'),
+                 file_signature(root/'.lock'), active_study(folder))
+    cached = _MUTATION_CACHE.get(folder.name)
+    if cached and cached[0] == signature:
+        return cached[1]
     state = json.loads(read(current/'snapshot.json') or '{}')
     if state.get('study')!=folder.name:
         return None
@@ -123,10 +284,18 @@ def mutation_snapshot(folder):
                 state['status'] = 'Interrupted'
             except BlockingIOError:
                 pass
+    # The test-generation ledger can be much larger than the browser needs.
+    # Keep the live view bounded; archived runs still expose their full state
+    # through the experiment artifacts rather than blocking every poll.
+    diagnostic_rows = list(limited_records(current/'testgen.jsonl', 500))
     state['diagnostics'] = [{k:r.get(k) for k in ('model','book','helper','status',
                              'diagnostic_gain','kg_per_second','cost')}
-                            for r in records(current/'testgen.jsonl')]
+                            for r in diagnostic_rows]
+    state['diagnostics_complete'] = len(diagnostic_rows) < 500
     state.pop('pid',None)
+    _MUTATION_CACHE[folder.name] = (signature, state)
+    while len(_MUTATION_CACHE) > _MUTATION_CACHE_LIMIT:
+        _MUTATION_CACHE.pop(next(iter(_MUTATION_CACHE)))
     return state
 
 
@@ -138,9 +307,16 @@ def snapshot(name='', number='', value=''):
         return {'runs':[]}
     latest = (ROOT/'latest').resolve()
     folder = next((d for d in folders if d.name == name), latest if latest in folders else folders[0])
+    cache_key = (folder.name, number, value)
+    signature = snapshot_signature(folder)
+    cached = _SNAPSHOT_CACHE.get(cache_key)
+    if cached and cached[0] == signature:
+        return cached[1]
     meta = json.loads(read(folder/'run.json') or '{}')
+    live = bool(meta.get('meta') and active_study(folder))
     rows = []
-    for line in tail(folder/'scores.jsonl',500) if meta.get('meta') else read(folder/'scores.jsonl').splitlines():
+    row_limit = _LIVE_HISTORY_LIMIT if live else 500
+    for line in tail(folder/'scores.jsonl',row_limit) if meta.get('meta') else read(folder/'scores.jsonl').splitlines():
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
@@ -148,12 +324,15 @@ def snapshot(name='', number='', value=''):
         row.setdefault('id', len(rows)+1)
         row.setdefault('model', 'qwen2.5-coder:7b')
         row.setdefault('metric_version','legacy-distinct-v1' if row.get('expected') else 'unscored')
-        rows.append(row)
+        rows.append(dashboard_row(row))
     total = meta.get('total', len(rows))
     progress = {}
     if meta.get('meta'):
         meta = {k:v for k,v in meta.items() if k!='sources'}
         progress = json.loads(read(folder/'progress.json') or '{}')
+        issue_index = json.loads(read(folder/'issues'/'index.json') or '{}')
+        if issue_index:
+            progress.setdefault('investigations', {}).update(issue_index)
         total = rows[-1]['id'] if rows else 0
     status = 'Complete'
     if meta and not read(folder/'complete'):
@@ -182,9 +361,13 @@ def snapshot(name='', number='', value=''):
     extra = analytics(folder,progress,selection) if progress.get('learning',{}).get('attempts') else {}
     if meta.get('meta'):
         extra['mutations'] = mutation_snapshot(folder)
-    return dict(analytics=extra,progress=progress,runs=[d.name for d in folders], name=folder.name, status=status, total=total,
-                meta=meta, rows=rows, current=current, notes=notes,
-                log=tail(folder/'run.log',8))
+    result = dict(analytics=extra,progress=progress,runs=[d.name for d in folders], name=folder.name, status=status, total=total,
+                  meta=meta, rows=rows, current=current, notes=notes,
+                  log=tail(folder/'run.log',8))
+    _SNAPSHOT_CACHE[cache_key] = (signature, result)
+    if len(_SNAPSHOT_CACHE) > _SNAPSHOT_CACHE_LIMIT:
+        _SNAPSHOT_CACHE.pop(next(iter(_SNAPSHOT_CACHE)))
+    return result
 
 
 class Handler(BaseHTTPRequestHandler):
