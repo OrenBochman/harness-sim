@@ -1,0 +1,1160 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIM · Experiment monitor</title>
+<style>
+*{box-sizing:border-box}body{background:#101617;color:#ebf4f0;font:15px system-ui;margin:0 auto;padding:30px 4%;max-width:1400px}
+header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:24px;letter-spacing:-.7px}h2{font-size:16px;margin:4px 0 14px}
+small,label,th{color:#9eb5b0;font-weight:500}small{font-size:13px}
+b,#status{color:#7ee4bd}select,button{background:#1a282a;color:inherit;border:1px solid #385052;border-radius:6px;padding:8px;max-width:100%}
+section{background:#182123;border:1px solid #2a393b;border-radius:12px;padding:18px;min-width:0}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin:16px 0}
+progress{width:100%;accent-color:#7ee4bd;height:12px;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{padding:9px 7px;border-bottom:1px solid #2a393b}td:first-child,th:first-child{text-align:left}
+th{position:sticky;top:0;background:#182123}#history tr{cursor:pointer}#history tr:hover,.selected{background:#24403b}
+pre{font:13px/1.6 monospace;color:#c1d5d3;white-space:pre-wrap;overflow-wrap:anywhere;max-height:410px;overflow:auto}
+.scroll{overflow:auto;max-height:440px}.warn{color:#ffba86}#models{margin-top:8px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}body{padding:12px}}
+#adaptive section{margin-top:16px}#adaptive .grid{margin-top:0;grid-template-columns:1fr 1fr}
+#adaptive .board{margin:14px 0}#adaptive h2{margin:3px 0 10px}
+button,select,summary{cursor:pointer}summary{color:#8ed9c0;font-size:13px;margin-top:14px}
+details p,article{font-size:13px;line-height:1.55;color:#c1d5d3}
+.board td:first-child,.board th:first-child{position:sticky;left:0;background:#182123;z-index:1}
+.board th:first-child{z-index:2}.ranked{color:#88ecc8;font-weight:650;background:#213637}
+.board tr:hover td{outline:1px solid #45605b}#heatBox{max-height:540px}
+#heat td{padding:6px 9px}#heat button,article button{padding:4px 8px;color:#8ce6c7}
+.scale{display:inline-block;height:9px;width:88px;background:linear-gradient(to right,#733e34,#544f34,#126354)}
+#bones svg{display:block;min-width:455px;width:100%}#bones{max-height:380px}
+article{border-top:1px solid #344849;padding:12px 0;overflow-wrap:anywhere}
+article div{margin:5px 0}article strong{color:#f3cc91}#feed{max-height:460px;margin-top:10px}
+@media(max-width:950px){#adaptive .grid{grid-template-columns:1fr}section{padding:12px}}
+nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-margin-top:85px}
+#traceInfo{white-space:pre-line}#diagram{padding:0;background:#131d20;border-radius:9px}#lineage{scroll-margin-top:12px}
+#values{scroll-margin-top:12px}#values .grid{grid-template-columns:repeat(auto-fit,minmax(min(395px,100%),1fr));gap:28px;margin:20px 0}
+#vtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:14px}
+#vtiles>div{background:#10191b;border:1px solid #324245;padding:12px;border-radius:8px}
+#vtiles strong{display:block;font-size:20px;letter-spacing:-.5px;margin-top:6px}
+#values strong,#values code,.vbar{font-variant-numeric:tabular-nums}
+.vbar{display:grid;grid-template-columns:minmax(100px,1.1fr) 1.4fr 80px;gap:10px;align-items:center;font-size:13px;margin:10px 0}
+.vbar span{overflow-wrap:anywhere}.vbar i{position:relative;background:#0d1618;height:11px;border-radius:3px}
+.vbar i:before{content:'';position:absolute;height:100%;left:50%;border-left:1px solid #698082}
+.vbar em{position:absolute;height:100%;border-radius:2px}.vbar strong{text-align:right}
+#vparts .vbar i:before{display:none}#vparts .vbar{grid-template-columns:minmax(96px,1fr) 1fr 68px 75px;text-align:right}#vparts .vbar span:first-child{text-align:left}
+#vparts .vbar i b{position:absolute;top:-3px;height:17px;border-left:2px solid white}
+#vcode{background:#10191b;border-radius:8px;padding:8px 0}
+#vcode code{display:block;min-width:max-content;white-space:pre;padding:4px 14px;font:13px/1.4 monospace}
+#vcode code span{display:inline-block;width:112px}
+#vplot svg,#focusPlot svg{width:100%;display:block;margin:10px 0;background:#10191b;border-radius:8px}
+#vplot circle{cursor:pointer}#vplot circle:hover{stroke:white;stroke-width:3}
+#values select{max-width:min(72vw,360px)}
+#mutations{scroll-margin-top:12px}#mutLegend,#mutations #mutFocus{margin-top:16px}
+.lossScale{display:inline-block;width:86px;height:10px;background:linear-gradient(to right,#1c302f,#b84531)}
+#mutRows tr{cursor:pointer}#mutRows button{color:#94e7d1;padding:5px 8px}#mutRows .selected td:first-child{background:#31534f}
+#mutItems pre{margin:6px 0;background:#10191a;padding:6px 10px}#mutItems{max-height:255px;margin-bottom:12px}
+</style>
+<header><h1><b>SIM</b> / Experiment monitor</h1><select id="runs" aria-label="Run"></select></header>
+<section><div class="line"><span id="status" role="status">Connecting…</span><small id="info"></small><small id="freshness" aria-live="polite"></small></div>
+<progress id="bar" value="0" max="1"></progress>
+<details id="overview" open><summary>Model summary · all phases in recent history</summary><div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></details></section>
+<section id="study" hidden style="margin-top:16px"><h2>Harness study</h2>
+<pre id="focusState" hidden></pre>
+<details id="modelForecasts" hidden><summary>Model warmup and next-turn estimates</summary>
+<small>Probes use synthetic tasks once per model. Wins count model turns with a retained exact gain.
+Time excludes loading. Switch estimates use Ollama load time for the observed pair, then the destination or its first probe.
+An already resident model can have almost no load time.</small>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Probes</th><th>Warmup time / tokens</th><th>Wins / turns</th><th>P(gain)</th><th>Time</th><th>Input</th><th>Output</th><th>Load if switched</th></tr></thead><tbody id="modelCosts"></tbody></table></div></details>
+<details id="designPanel" hidden><summary>Bayesian mutation selection · <span id="designLabel"></span></summary>
+<small>The screen estimates the chance of a useful repair for each defect and mutation family.
+KG is the expected improvement in the next choice after observing this test.
+Sensitivity is the average fraction of valid mutations per solved book that damaged the target metric.
+It shifts the starting probability by at most 12.5 percentage points.
+Within a family, each rule learns from its own screen wins and failures with two prior observations
+estimated from the other rules. These estimates refer to the screen, before full validation. Priority combines success probability and KG per estimated second. Only full reference evaluation can promote code.</small>
+<pre id="designTrials"></pre></details>
+<details><summary>Decision trace and capabilities</summary>
+<pre id="modeStatus"></pre><pre id="focusTrace"></pre>
+<small>Occurrence v2 counts page and headword matches with multiplicity, divided by returned rows for precision and expected rows for recall. Legacy v1 uses distinct matching keys over row counts. Exact triples include definitions. Only a complete ordered match passes.</small></details>
+<div class="line"><div id="coverage"></div><nav id="jump" hidden><a href="#issues">Investigations</a><a href="#ddpp">DDPP trial</a><a href="#hurdle">Hurdle &amp; tests</a><a id="mutLink" href="#mutations">Sensitivity</a><a id="valueLink" href="#values">Code value</a><a id="lineageLink" href="#lineage">SIM lineage</a><a href="#byModel">Rankings</a><a href="#heatBox">Heatmap</a><a href="#fishNote">Fishbone</a><a href="#outgoing">SIM reviews</a></nav></div><pre id="effect"></pre><small id="methods"></small></section>
+<section id="issues" hidden style="margin-top:16px">
+<div class="line"><h2>Focused repairs · issue fishbones</h2><div class="line">
+<label>Scope <select id="issueBook"></select></label><label>Issue <select id="issueName"></select></label>
+<button id="issueFollow">Follow active branch</button></div></div>
+<h2>Generation funnel · focused turns in view</h2>
+<div id="genFunnel" style="display:flex;gap:12px;flex-wrap:wrap"></div>
+<small id="genNote"></small><p id="contractStats"></p>
+<details><summary>Verified planner test for selected issue</summary><pre id="contractCode"></pre></details>
+<h2>Implementation recovery</h2>
+<p id="runtimeSummary"></p>
+<div class="scroll"><table><thead><tr><th>First defect</th><th>Turns</th><th>AST patches</th><th>Specialist calls</th><th>Scored</th><th>Nonempty</th><th>Retained</th><th>Exact gain</th></tr></thead><tbody id="runtimeRows"></tbody></table></div>
+<small id="regressionSummary"></small>
+<h2>Specialist comparison · nine original failures</h2>
+<p id="astSummary"></p>
+<div class="scroll"><table><thead><tr><th>Source</th><th>Free-text attempt</th><th>Selected AST edit</th><th>Fixture rows</th><th>Full reference</th><th>Exact pairs</th><th>Gain</th></tr></thead><tbody id="astRows"></tbody></table></div>
+<h2>API reminders by model</h2>
+<small id="gateSummary"></small>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Defect</th><th>Reminder</th><th>Sent</th><th>Repeated</th><th>Scored</th><th>Wins</th></tr></thead><tbody id="nudgeRows"></tbody></table></div>
+<div class="line" id="focusForecast"><h2>Focused forecasts · all books</h2>
+<label>Intervention <select id="focusStream"><option value="auto">Most recent</option><option value="coder">Coder</option><option value="mutation">Mutation</option></select></label></div>
+<small>Each model learns separately from attempts with a known parent. Predictions use earlier outcomes only. These scores do not choose repairs.</small>
+<div class="scroll"><table><thead><tr><th>Stream</th><th>Last attempt</th><th>Gain forecast</th><th>Exact gain</th><th>AST forecast</th><th>Actual change</th></tr></thead><tbody id="focusRows"></tbody></table></div>
+<pre id="shadowStats"></pre>
+<small id="focusPlotTitle"></small><div id="focusPlot"></div>
+<small>Gain means more exact entries retained after validation. AST predictions and targets measure the change in the candidate’s exact fraction, including rejected candidates. Worker failures have no AST target. Brier score and mean absolute error exclude the first 50 observations per metric. Lower is better.</small>
+<div id="bookStructure" hidden>
+<h2>Counted DOM · selected book</h2><small id="domCounts"></small>
+<pre id="domTrees"></pre>
+<div class="scroll"><table><thead><tr><th>Parent</th><th>Sibling pattern</th><th>Repeats</th><th>Longest run</th><th>Pages</th><th>Label hits by slot</th><th>Odd children</th><th>Even children</th></tr></thead><tbody id="domRows"></tbody></table></div>
+<details><summary>CSS and XPath for the anonymous DOM</summary>
+<small>XPath starts at the body. Class aliases stand for combinations on this book only. Position hints require verification across runs.</small>
+<pre id="domPaths"></pre></details></div>
+<p id="issueState"></p><div class="grid"><div class="scroll" id="issueDiagram"></div>
+<div><h2>Hypothesis sampler</h2><div class="scroll"><table><thead><tr><th>Branch</th><th>Parent</th><th>Gains / tries</th><th>Useful / screens</th><th>P(gain)</th><th>Sampler</th><th>Last mutation draw</th></tr></thead><tbody id="issueOdds"></tbody></table></div>
+<small>Gold marks the active branch. Stars show the highest general sampler weights. P(gain) uses a Beta(1,1) prior on evaluated repairs.
+The last mutation draw only includes compatible leaves and uses screen results and structural evidence. These are selection probabilities, not root-cause probabilities. Harness gains count evidence deliveries. Implementation gains count scored repairs. Synthetic gains count valid fixture runs.</small></div></div>
+<details><summary>Mermaid source</summary><pre id="issueSource"></pre></details>
+<h2>Investigation record</h2><pre id="issueReport"></pre><small id="issueCosts"></small>
+</section>
+<div id="adaptive" hidden>
+<section id="mutations" hidden>
+<div class="line"><h2>Mutation sensitivity</h2><small id="mutStatus"></small></div>
+<div id="mutEmpty"><p>Run a separate experiment on the winning parsers. This page updates as each variant finishes.</p><pre>./experiment mutate --books 10,14</pre></div>
+<div id="mutContent" hidden>
+<div class="line"><small id="mutBase"></small>
+<div class="line"><label>Book <select id="mutBook"></select></label>
+<label>Group by <select id="mutGroup"><option value="helper">Function</option><option value="line">Source line</option><option value="site">Single edit</option></select></label>
+<label>Metric <select id="mutSort"><option value="quality">Quality</option><option value="exact_entries">Exact pairs</option><option value="precision">Precision</option><option value="recall">Recall</option><option value="definition_f1">Definition F1</option><option value="exact_f1">Exact F1</option><option value="passed">Full pass</option></select></label></div></div>
+<div class="line" id="mutLegend"><small>Mean change from the passing parser · percentage points except exact pair counts</small>
+<small><span class="lossScale"></span> larger loss &nbsp; · &nbsp; – unavailable</small></div>
+<div class="scroll board" id="mutTable"><table><thead><tr><th>Book / site</th><th>Scored</th><th>Errors</th><th>Precision</th><th>Recall</th><th>Def. F1</th><th>Exact F1</th><th>Quality</th><th>Exact pairs</th><th>Full pass</th></tr></thead><tbody id="mutRows"></tbody></table></div>
+<small>Choose a row to inspect individual edits. Errors are excluded from means. Strong effects show sensitivity on these inputs, not evidence that the original code was defective.</small>
+<h2 id="mutFocus"></h2><div id="mutItems" class="scroll"></div>
+<small id="mutPath"></small>
+</div></section>
+<section id="ddpp">
+<div class="line"><h2>DDPP · concurrent controls</h2>
+<label>Trial <select id="ddTrial"><option value="">Latest trial</option><option value="boundary-v1">Boundary · 13 arms</option><option value="constrained-v1">Constrained · 7 arms</option></select></label>
+<label>Model <select id="ddModel"><option value="">All models</option></select></label></div>
+<p id="ddStatus"></p>
+<div class="scroll"><table><thead><tr><th>Strategy</th><th>Attempts</th><th>Contract fails</th><th>Scored</th><th>Wins</th><th>Win rate</th><th>Gain</th><th>Gain / hour</th><th>Tokens / try</th><th>Sec / try</th><th>Runs / try</th><th>Screened out</th><th>Draft fallbacks</th></tr></thead><tbody id="ddRows"></tbody></table></div>
+<small>Blue marks constrained, green boundary and violet multi-objective arms. Rates include every assignment, including rejections and fallbacks. Screened out counts failed synthetic probes among alternatives and rewinds. Runs count isolated executions including setup. Tokens include prompt and output.</small>
+<div class="scroll"><table><thead><tr><th>Strategy difference</th><th>Win rate Δ</th><th>Scored Δ</th><th>Gain / hour Δ</th><th>Tokens / try Δ</th><th>Sec / try Δ</th></tr></thead><tbody id="ddDiff"></tbody></table></div>
+<small>Differences compare the same strategy in this trial only. Rate changes are percentage points. Incomplete blocks and rare wins can move the estimates sharply.</small>
+<div id="ddObjectives" hidden>
+<h2>Full-book outcomes · multi-objective comparison</h2>
+<div class="scroll"><table><thead><tr><th>Strategy</th><th>Sample rejects</th><th>Measured</th><th>Pareto gains</th><th>Any loss</th><th>Exact ↑</th><th>Wins without exact ↑</th><th>Precision-only wins</th><th>Net retained pairs</th><th>Mean Δ recall</th><th>Mean Δ definition F1</th><th>Mean Δ precision</th><th>Predicted loss risk</th></tr></thead><tbody id="ddVectors"></tbody></table></div>
+<small>Sample rejects count discarded alternatives and rewinds. Measured outcomes compare each fully scored candidate with its parent. Pareto gains improve at least one of exact recovery, recall, definition F1 and precision without losing any. Net retained pairs includes only scalar wins. Mean changes are percentage points over measured edits.</small>
+</div>
+</section>
+<section id="hurdle" hidden>
+<div class="line"><h2>Hurdle forecasts · adaptive helpers</h2><label>Scope <select id="hScope"><option value="0">All logged forecasts</option><option value="100">Latest 100</option><option value="500">Latest 500</option></select></label></div>
+<p id="hStatus"></p><a href="#focusForecast" id="hFocus" hidden>See focused hurdle forecasts</a>
+<div class="scroll"><table><thead><tr><th>Outcome</th><th>Cases</th><th>Predicted</th><th>Observed</th><th>Forecast vs observed</th><th>Brier ↓</th></tr></thead><tbody id="hRates"></tbody></table></div>
+<small>Blue shows the mean pre-edit forecast. Gold shows the observed rate. Gain, tie and loss use only scored attempts. Brier measures individual probability errors.</small>
+<p id="hCost"></p>
+<div class="line"><h2>Token strategy failures</h2><small>All token trials · counts by first failed check</small></div>
+<div class="scroll"><table><thead><tr><th>Strategy</th><th>Attempts</th><th>Duplicate</th><th>Syntax</th><th>Contract</th><th>Boundary</th><th>Integration</th><th>Scored</th><th>Wins</th><th>Gain</th></tr></thead><tbody id="hTokens"></tbody></table></div>
+<h2>Bayesian test selection</h2><p id="kgStatus"></p>
+<div class="scroll"><table><thead><tr><th>Book · helper</th><th>Proposals</th><th>Invalid</th><th>Executions</th><th>Discoveries</th><th>Last KG/s</th><th>Last outcome</th></tr></thead><tbody id="kgRows"></tbody></table></div>
+<small>KG/s estimates how much one more test could improve the choice of the next test family per second. Discoveries count synthetic differences or replay discrepancies. No parser is promoted by a test.</small>
+</section>
+<section id="values" hidden>
+<div class="line"><h2>Code value</h2><div class="line">
+<label>Helper <select id="vrole"></select></label>
+<label>Attempt <select id="vedit"></select></label>
+<button id="vfollow" type="button">Follow latest scored edit</button></div></div>
+<small id="vhead"></small>
+<div id="vtiles"></div>
+<div class="grid">
+<div><h2>Measured parser quality</h2><div id="vparts"></div><small id="vbase"></small></div>
+<div><div class="line"><h2>What shaped the prediction?</h2>
+<select id="vtime" aria-label="Feature weights"><option value="1">Before edit</option><option value="2">Current weights</option></select></div>
+<div id="vgroups"></div><small id="vsum"></small></div>
+</div>
+<details open><summary>Generated helper · contribution by line</summary>
+<p>Each feature’s contribution is shared equally across its occurrences. Parent-child pairs belong to the parent line. These colors explain the estimate. They cannot show which lines ran or caused a gain.</p>
+<div class="scroll" id="vcode"></div></details>
+<details><summary>Individual AST features</summary><div class="scroll" id="vfeatures"></div></details>
+<div class="line" style="margin-top:20px"><h2>Forecast vs. learning target · adaptive helpers</h2><small id="vcount"></small></div>
+<a id="vFocus" href="#focusForecast" hidden>See focused AST forecasts</a><small id="verror"></small>
+<div id="vplot"></div>
+<small>Each dot represents an edit. Select a dot to inspect it. The estimate uses only earlier updates. The target is five times the quality change, capped at ±1. Only fully scored edits update this model. Historical predictions are reconstructed with this rule.</small>
+<details><summary>How the study uses these values</summary>
+<p>One shared linear model scores the edited helper. It ranks competing whole-helper candidates and suggests positively weighted attributes from the incumbent. Single-candidate token trials use their own token selection rules. The five quality components are measured by the evaluator and feed one training target.</p>
+<p>Credit measures positive improvement after a runtime adjustment. Early failures inform the probability of reaching evaluation in the hurdle model. Attempts without an AST feature vector are excluded.</p></details>
+</section>
+<section id="lineage" hidden>
+<div class="line"><h2>SIM lineage</h2><label>Destination <select id="destination"><option value="gain">Improvements</option><option value="cross">Cross-model gains</option><option value="all">All edits</option></select></label></div>
+<div class="line"><select id="target" aria-label="Trace ending at attempt"></select><small id="traceStats"></small></div>
+<p><small><b>Solid green</b> · incumbent code &nbsp; <span class="warn">Dashed amber</span> · SIM delivered to prompt &nbsp; · &nbsp; Select any node to inspect its review.</small></p>
+<div id="diagram" class="scroll"></div>
+<article id="traceInfo"></article>
+<small id="comparison"></small>
+<details><summary>Review cards followed by improvements</summary>
+<p id="exposure"></p><div class="scroll"><table><thead><tr><th>Card → gain</th><th>Author</th><th>Recipient</th><th>Books</th><th>Gain</th><th>Coder text</th></tr></thead><tbody id="handoffs"></tbody></table></div></details>
+<details open><summary>Harness request ledger</summary>
+<p id="requestStats"></p>
+<div class="line"><label>Show <select id="requestType"><option>Unverified</option><option>Needs clarification</option><option>No request</option><option>All</option></select></label>
+<label>Book <select id="requestBook"></select></label></div>
+<p>Unverified means a request has no recorded implementation receipt. Short or boilerplate messages are flagged heuristically. A matching probe, hypothesis or later book pass does not certify a new test.</p>
+<div class="scroll" id="requests"></div></details></section>
+
+<section>
+ <div class="line"><h2>Adaptive leaderboards</h2>
+ <div class="line"><label>Attempts <select id="windowSize"><option value="0">All adaptive</option><option>500</option><option>100</option><option>50</option><option>20</option></select></label>
+ <label>Rank by <select id="ranking"><option value="gain">Total gain</option><option value="speed">Gain / min</option><option value="economy">Gain / 1k tokens</option><option value="rate">Win rate</option><option value="wins">Improvements</option></select></label></div></div>
+ <small id="scope"></small>
+ <div class="scroll board"><table id="byModel"></table></div>
+ <div class="scroll board"><table id="byStrategy"></table></div>
+ <small id="pool"></small>
+ <div id="tokenPanel" hidden>
+ <h2>Parser token trial</h2>
+ <small id="tokenScope"></small><p id="rewindStats"></p>
+ <div class="scroll board"><table><thead><tr><th>Arm</th><th>Attempts</th><th>Changed</th><th>No probs</th><th>Wins</th><th>Gain</th><th>Cooperate wins / tries</th><th>Pass wins / tries</th><th>Ordinary wins / tries</th></tr></thead><tbody id="tokenBoard"></tbody></table></div>
+ <small>Changed counts actual token substitutions. Other attempts include the control, unchanged drafts and aborted generations. Wins include all assigned attempts.</small>
+ </div>
+ <details><summary>How to read the rankings</summary>
+ <p>A win improves the book’s incumbent. Gain sums those quality increases on a 0–1 scale per book. Time includes loading, generation, checks and reviews. Tokens combine recorded input and output.</p>
+ <p>New AST is the share of attempts with a new candidate. Valid is the share completing evaluation without rejection. First solves count direct winners. Transfer counts successful target books from those winners. SIM credit sums learning targets for cards created in this window. Each improvement contributes min(1, 10 × gain), discounted by 0.6 per older retrieval across the three latest cards for that book. It measures association, not causality.</p>
+ <p>DPP runs during stagnation. Compare strategies cautiously because their assignments differ.</p></details>
+</section>
+<section>
+ <div class="line"><h2>Book heatmap</h2><small>Current incumbents · all attempts &nbsp; <span class="scale"></span> 0 → 100%</small></div>
+ <small>Each row uses one parser. Select a book to filter the SIM feed. Quality is the persisted incumbent score; component metrics appear when their scored receipt is in view.</small>
+ <div class="scroll board" id="heatBox"><table><thead><tr><th>Book</th><th>Incumbent</th><th>Precision</th><th>Recall</th><th>Definition F1</th><th>Exact F1</th><th>Quality</th><th>Exact / expected</th><th>State</th></tr></thead><tbody id="heat"></tbody></table></div>
+</section>
+<div class="grid">
+<section><h2>Fishbone · stalled edits</h2>
+<small id="fishNote"></small><div class="scroll" id="bones"></div>
+<details><summary>Mermaid source</summary><pre id="mermaid"></pre></details>
+<details><summary>Helper outcomes · all adaptive attempts</summary><div class="scroll"><table><thead><tr><th>Symptom / helper</th><th>Wins / tries</th><th>Beta estimate</th></tr></thead><tbody id="odds"></tbody></table></div></details>
+</section>
+<section id="outgoing"><div class="line"><h2>Outgoing SIM reviews</h2><select aria-label="Filter reviews by book" id="reviewBook"></select></div>
+<small id="feedNote"></small><div id="feed" class="scroll"></div></section>
+</div></div>
+<div class="grid">
+<section><h2>Attempts</h2><div class="scroll"><table><thead><tr><th>ID</th><th>Policy</th><th>Reward</th><th>Exact</th><th>In / out</th><th>Result</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section><div class="line"><h2 id="message">SIM memory</h2><button id="live">Follow latest</button></div>
+<small>Select an attempt to inspect its incoming memory.</small><pre id="decision"></pre><pre id="notes"></pre></section>
+</div>
+<section><div class="line"><h2>Run log</h2><small id="path"></small></div><pre id="log"></pre></section>
+<script>
+const el=id=>document.getElementById(id),put=(id,v)=>el(id).textContent=v;
+let run='',at='',busy=false,last='';
+const duration=n=>Math.floor(Math.round(n)/60)+'m '+Math.round(n)%60+'s';
+function row(id,values){
+ const tr=el(id).insertRow();for(const value of values)tr.insertCell().textContent=value;return tr
+}
+const percent=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'–';
+const count=x=>x.toLocaleString();
+const families=['spin','multi-spin','fuzz'];
+const tokenArms=['draft',...['','constrained-','boundary-','pareto-'].flatMap(prefix=>families.map(k=>prefix+k))];
+const strategyName=s=>s?.startsWith('pareto-')?'Pareto '+strategyName(s.slice(7)):s?.startsWith('boundary-')?'Boundary '+strategyName(s.slice(9)):s?.startsWith('constrained-')?'Constrained '+strategyName(s.slice(12)):({minimal:'Minimal',creative:'Creative',random:'Random',diverse:'DPP',draft:'Draft control',spin:'Spin-glass','multi-spin':'Multibook spin',fuzz:'Fuzz'}[s]||s);
+function cellRow(parent,items){
+ const tr=parent.insertRow();
+ for(const item of items)tr.insertCell().textContent=item;
+ return tr
+}
+function leaderboard(id,title,field,rows,p,credits,transfers){
+ const groups=new Map(),rank=el('ranking').value;
+ for(const r of rows){
+  const key=r[field],g=groups.get(key)||{key,n:0,wins:0,gain:0,t:0,tokens:0,output:0,fresh:0,valid:0,first:0,sim:0,transfer:0};
+  g.n++;g.wins+=Number(r.improvement>0);g.gain+=r.improvement;g.t+=r.seconds;
+  g.output+=r.eval_count||0;g.tokens+=(r.prompt_eval_count||0)+(r.eval_count||0);
+  g.fresh+=Number(!!r.ast_key);g.valid+=Number(!r.reject_stage);g.sim+=credits.get(r.id)||0;
+  if(p.winners?.[r.book]?.id===r.id){
+   g.first++;g.transfer+=transfers?.filter(t=>t.source===r.book&&t.passed).length||0;
+  }
+  groups.set(key,g)
+ }
+ for(const g of groups.values()){
+  g.rate=g.wins/g.n;g.speed=g.t?60*g.gain/g.t:0;g.economy=g.tokens?1000*g.gain/g.tokens:0
+ }
+ const table=el(id);table.replaceChildren();
+ const head=table.createTHead().insertRow(),body=table.createTBody();
+ const keys=['','', 'wins','rate','gain','speed','economy'];
+ [title,'Tries','Wins','Win rate','Gain','Gain / min','Gain / 1k','Avg s','Avg tokens','Avg out','New AST','Valid','First solves','Transfer','SIM credit','Total tokens','Time'].forEach((label,i)=>{
+  const th=document.createElement('th');th.textContent=label+(keys[i]===rank?' ↓':'');head.append(th)
+ });
+ for(const g of [...groups.values()].sort((a,b)=>b[rank]-a[rank]||b.n-a.n)){
+  const tr=cellRow(body,[strategyName(g.key),g.n,g.wins,percent(g.rate),g.gain.toFixed(5),g.speed.toFixed(5),g.economy.toFixed(6),
+   (g.t/g.n).toFixed(1),count(Math.round(g.tokens/g.n)),Math.round(g.output/g.n),percent(g.fresh/g.n),percent(g.valid/g.n),
+   g.first,transfers?g.transfer:'–',g.sim.toFixed(5),count(g.tokens),duration(g.t)]);
+  tr.cells[keys.indexOf(rank)].className='ranked'
+ }
+}
+function heatmap(data,books){
+ const p=data.progress,l=p.learning;put('heat','');
+ const available=new Map(data.rows.map(r=>[r.id,r]));
+ const latestByBook=new Map();
+ for(const row of data.rows){
+  if(row.book!=null && (row.precision!=null||row.recall!=null||row.exact_f1!=null)) latestByBook.set(String(row.book),row);
+ }
+ for(const n of books){
+  const win=p.winners?.[n],base=l.incumbents[n],r=data.analytics?.best?.[n]||available.get(base?.id)||latestByBook.get(String(n));
+  const persistedScore=Number.isFinite(Number(p.best?.[n]))?Number(p.best[n]):base?.score;
+  const values=win?[1,1,1,1,1]:[r?.precision,r?.recall,r?.definition_f1,r?.exact_f1,persistedScore];
+  const label=win?(win.id?'#'+win.id:'Replay'):base?(base.id?'#'+base.id:'Scaffold'):'–';
+  const pair=win&&win.id!==base?.id?'All':r?.expected!=null?(r.exact_entries||0)+' / '+r.expected:'–';
+  const tr=row('heat',['',label,...values.map(percent),pair,win?'Solved':base?'Open':'Pending']);
+  const btn=document.createElement('button');btn.textContent='Book '+n;
+  btn.onclick=()=>{el('reviewBook').value=n;renderFeed();el('outgoing').scrollIntoView({block:'center'})};
+  tr.cells[0].append(btn);
+  values.forEach((v,i)=>{
+   if(!Number.isFinite(v))return;
+   const cell=tr.cells[i+2];cell.style.backgroundColor='hsl('+(11+v*153)+' 44% 23%)';cell.title=v.toFixed(7);
+   if(v<1&&v>.99949)cell.textContent='>99.9%'
+  })
+ }
+}
+let investigationData,followIssue=true;
+el('focusStream').onchange=()=>{if(investigationData)renderIssues(investigationData)};
+function renderIssues(data){
+ const index=data.progress?.investigations;
+ el('issues').hidden=!index?.active;
+ if(!index?.active)return;
+ const first=!investigationData;
+ investigationData=data;
+ const [book,issue]=index.active.split('/');
+ const choose=(id,keys,preferred)=>{
+  const s=el(id),key=keys.includes(preferred)?preferred:keys[0];
+  s.replaceChildren(...keys.map(k=>new Option(k,k)));s.value=key;return key
+ };
+ const b=choose('issueBook',Object.keys(index.charts),followIssue?book:el('issueBook').value);
+ const name=choose('issueName',Object.keys(index.charts[b]),followIssue?issue:el('issueName').value);
+ const c=index.charts[b][name],entries=Object.entries(c.nodes);
+ const value=index.shadow,dom=index.dom?.[b],fmt=v=>Number.isFinite(v)?v.toFixed(5):'—';
+ const streams=[['Coder',value],['Mutation',value?.mutations]].filter(([,v])=>v);
+ put('focusRows','');
+ for(const [label,v] of streams){
+   const t=v.last;
+   row('focusRows',[label,t?'#'+t.id+(t.book?' · B'+t.book:''):'—',percent(t?.probability),t?.gain??'—',fmt(t?.predicted_delta),fmt(t?.delta)]);
+ }
+ const choice=el('focusStream').value;
+ const stream=choice==='auto'?streams.sort((a,b)=>(b[1].last?.id||0)-(a[1].last?.id||0))[0]:
+   streams.find(([label])=>label.toLowerCase()===choice);
+ const [label,v]=stream||[];
+ put('shadowStats',v?[
+   label+' · '+v.attempts+' attempts · '+v.trained+' AST updates · '+v.wins+' retained gains · '+(v.retries||0)+' repeated outages excluded',
+   'Hurdle Brier score '+fmt(v.brier)+' · running rate '+fmt(v.base_brier)+' · n='+v.test+' ('+v.test_wins+' gains)',
+   'AST mean absolute error '+fmt(v.ast_error)+' · unchanged '+fmt(v.no_change_error)+' · n='+v.ast_test].join('\n'):'Awaiting a focused forecast.');
+ const points=(v?.recent||[]).filter(r=>Number.isFinite(r.predicted_delta)).map(r=>({
+   id:r.id,helper:'B'+r.book+' · '+r.role,value:{target:r.delta,predicted:r.predicted_delta}}));
+ put('focusPlotTitle',points.length?label+' · AST forecasts vs. learning targets · '+points.length+' scored edits in the latest '+v.recent.length+' attempts':'No scored edits in this window.');
+ put('focusPlot','');
+ if(points.length)plotValues(points,points.at(-1).id,true);
+ el('bookStructure').hidden=!dom;
+ if(dom){
+   put('domCounts',b+' · '+dom.pages+' pages · '+dom.nodes+' elements · '+dom.distinct_paths+' paths · leading patterns shown');
+   put('domTrees',dom.trees.map(t=>t.count+' pages · first P'+t.first_page+' · '+t.tree).join('\n'));
+   put('domRows','');
+   const positions=slots=>slots.map(([tag,n])=>tag+' ×'+n).join(', ');
+   for(const p of dom.patterns)row('domRows',[p.parent,p.css,p.repeats,p.max_run,p.pages,p.hits.join(' / '),positions(p.odd),positions(p.even)]);
+   put('domPaths',dom.patterns.map(p=>p.css+'  '+(p.phase_css?.join(' | ')||'mixed offsets')).concat(dom.paths.map(p=>p.count+' × '+p.css+'  →  '+p.xpath+' · '+p.aligned+' labels')).join('\n'));
+ }
+ const leaves=entries.filter(([k,v])=>!v.closed&&!entries.some(([,x])=>x.parent===k&&!x.closed));
+ const raw=v=>(v.gains+1)/(v.tries+2),total=leaves.reduce((a,[,v])=>a+raw(v),0);
+ const probs=new Map(leaves.map(([k,v])=>[k,raw(v)/total]));
+ const favorite=Math.max(0,...probs.values());
+ put('issueState',b+' / '+name+' · '+(c.resolved?'resolved':'open')+' · '+(c.parent?'from '+c.parent+' · ':'')+'latest '+index.active+' · '+(followIssue?'following':'pinned'));
+ put('issueOdds','');put('issueDiagram','');
+ const lines=['ishikawa-beta','  '+name],ordered=[];
+ function visit(parent,level){
+  for(const [k,v] of entries.filter(([,v])=>v.parent===parent)){
+   const selected=k===c.active,star=probs.get(k)===favorite;
+   const suffix=v.closed?'delivered':probs.has(k)?percent(probs.get(k)):'split';
+   const label=k+' '+v.label;
+   lines.push('  '.repeat(level+2)+k+(selected?' ACTIVE':'')+' '+v.label+' '+v.gains+'/'+v.tries+(v.closed?' done':''));
+   const tr=row('issueOdds',[(star?'★ ':'')+label,v.parent||'–',v.gains+' / '+v.tries,
+     (v.useful||0)+' / '+(v.screens||0),percent(raw(v)),suffix,percent(c.last_route?.eligible?.[k])]);
+   if(selected)tr.style.color='#ffd095';
+   if(v.report)tr.onclick=()=>put('issueReport',v.report);
+   ordered.push({label,selected,suffix:v.gains+'/'+v.tries+(v.closed?' done':''),level});visit(k,level+1)
+  }
+ }
+ visit(null,0);put('issueSource',lines.join('\n'));
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),h=86+Math.ceil(ordered.length/2)*95;
+ svg.setAttribute('viewBox','0 0 630 '+h);svg.style.minWidth='440px';
+ function draw(type,attrs,text){
+  const node=document.createElementNS(ns,type);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  if(text)node.textContent=text;svg.append(node)
+ }
+ draw('line',{x1:315,x2:315,y1:8,y2:h-50,stroke:'#709993'});
+ ordered.forEach(({label,selected,suffix,level},i)=>{
+  const x=i%2?475:155,y=20+Math.floor(i/2)*95,color=selected?'#ffd095':'#93dfcb';
+  draw('line',{x1:x,x2:315,y1:y+43,y2:y+64,stroke:color});
+  const caption='›'.repeat(level)+label;
+  for(const [j,text] of [caption.slice(0,36),caption.slice(36,72),suffix].entries())
+   draw('text',{x,y:y+16*j,fill:color,'text-anchor':'middle','font-size':12},text)
+ });
+ draw('text',{x:315,y:h-25,fill:'#e1fff4','text-anchor':'middle','font-size':14},b+' · '+name.slice(0,55));
+ el('issueDiagram').append(svg);
+ const recent=data.rows.filter(r=>r.solve);
+ const current=recent.filter(x=>x.solve.pipeline),gen=(current.length?current:recent).filter(x=>x.policy?.includes('coder'));
+ const replay=current.filter(x=>x.solve.replay_of);
+ const stages=[['Coder turns',gen.length],['Valid Python contract',gen.filter(x=>x.solve.pipeline?.valid??(x.error!=='invalid parser')).length],
+ ['Reference scored',gen.filter(x=>!x.error).length],['Retained',gen.filter(x=>x.solve.accepted).length],['Solved',gen.filter(x=>x.passed).length]];
+ const funnel=el('genFunnel');funnel.replaceChildren();
+ for(const [label,count] of stages){
+  const box=document.createElement('div'),bar=document.createElement('div');
+  box.style.cssText='flex:1;min-width:110px;padding:10px;background:#162834;border-radius:8px;color:#dbeafe';
+  box.textContent=label+' · '+count;
+  bar.style.cssText='height:5px;margin-top:8px;background:#64d8bf;width:'+(100*count/Math.max(1,gen.length))+'%';
+  box.append(bar);funnel.append(box)
+ }
+ const plans=gen.filter(x=>x.solve.pipeline?.plan??(x.solve.plan.tool==='plan')).length;
+ const tested=leaves.filter(([,v])=>v.tries>0).length;
+ put('genNote',(current.length?'Updated pipeline':'Historical pipeline')+' · '+plans+'/'+gen.length+' plans decoded · '+gen.filter(x=>x.solve.pipeline?.repair).length+' repairs · '+gen.filter(x=>x.solve.pipeline?.rollback).length+' rollbacks · '+replay.filter(x=>!x.error).length+'/'+replay.length+' replays scored · '+replay.filter(x=>x.solve.accepted).length+' replay gains · '+tested+'/'+leaves.length+' open leaves tried · '+current.filter(x=>x.solve.pipeline.deferred).length+' growth requests deferred');
+ const briefs=gen.filter(x=>x.solve.pipeline?.contract);
+ const repeats=briefs.filter(x=>x.solve.pipeline.duplicate_route);
+ const retries=briefs.filter(x=>x.solve.pipeline.coder_retry);
+ put('contractStats',briefs.length+' mock-checked plans · '+briefs.reduce((s,x)=>s+x.solve.pipeline.contract.rejected,0)+' unverified examples discarded · '+repeats.length+' duplicates detected · '+repeats.filter(x=>x.solve.pipeline.duplicate_route.startsWith('DPP')).length+' DPP replacements · '+repeats.filter(x=>!x.error).length+' duplicates recovered to scoring · '+retries.filter(x=>!x.error).length+'/'+retries.length+' coder retries scored');
+ const encounters=recent.filter(x=>x.solve.runtime?.some(f=>f.stage!=='validation'));
+ const repaired=encounters.filter(x=>!x.error),groups=new Map();
+ for(const x of encounters){
+  const key=x.solve.runtime[0].defect;
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(x)
+ }
+ const sumRepairs=(xs,get)=>xs.reduce((n,x)=>n+(get(x)||0),0);
+ const actions=(xs,method)=>sumRepairs(xs,x=>x.solve.runtime.filter(f=>f.method===method).length);
+ put('runtimeSummary',encounters.length+' failed initially · '+repaired.length+' reached a score · '+repaired.filter(x=>x.returned>0).length+' returned rows · '+repaired.filter(x=>x.solve.accepted).length+' retained · '+sumRepairs(encounters,x=>x.solve.pipeline.repair_tokens)+' specialist tokens (turns in view)');
+ put('runtimeRows','');
+ for(const [cause,xs] of [...groups].sort((a,b)=>b[1].length-a[1].length)){
+   row('runtimeRows',[cause,xs.length,actions(xs,'AST'),actions(xs,'specialist'),xs.filter(x=>!x.error).length,
+     xs.filter(x=>!x.error&&x.returned>0).length,xs.filter(x=>x.solve.accepted).length,sumRepairs(xs,x=>x.solve.exact_gain)])
+ }
+ const suite=index.regressions||[];
+ put('regressionSummary',suite.length?'Synthetic TypeError replay · '+suite.length+' reproduced · '+suite.filter(x=>x.valid).length+' valid outputs · '+suite.filter(x=>x.count>0).length+' nonempty · '+suite.filter(x=>!x.valid).length+' unresolved. Select Harness → Implementation for live repairs or Synthetic regressions for fixture results.':'No synthetic regression report loaded.');
+ const pairs=index.comparison||[],done=pairs.filter(t=>t.live);
+ put('astRows','');put('nudgeRows','');
+ put('astSummary',pairs.length?'Original text edits · 0/'+pairs.length+' scored · '+sumRepairs(pairs,t=>t.oldTokens)+' tokens. AST selection · '+sumRepairs(pairs,t=>t.tokens)+' tokens · '+pairs.filter(t=>t.valid).length+' valid fixtures · '+pairs.filter(t=>t.rows>0).length+' nonempty. Full reference · '+done.filter(t=>t.live.scored).length+'/'+done.length+' scored · '+(pairs.length-done.length)+' pending.':'No saved comparison yet.');
+ for(const t of pairs)row('astRows',['#'+t.source,'#'+t.prior+' failed',t.choice||'none',t.valid?t.rows:'failed',t.live?(t.live.scored?'#'+t.live.id+' scored':t.live.error):'pending',t.live?.scored?t.live.exact:'—',t.live?.gain??'—']);
+ const gate=recent.filter(x=>x.solve.pipeline?.preflight);
+ put('gateSummary',gate.filter(x=>x.solve.pipeline.preflight==='passed').length+'/'+gate.length+' passed preflight in view. Reminder history spans the study. Repeated counts the targeted issue even if a later repair succeeds.');
+ for(const t of (index.nudges||[]))row('nudgeRows',[t.model,t.defect,t.level,t.sent,t.repeated,t.scored,t.wins]);
+ const r=recent.findLast(r=>r.solve.title.startsWith(b+'/'+name+'/'));
+ const card=b==='Harness'?null:r?.solve;
+ put('contractCode',card?.pipeline?.contract?.block||'No contract recorded for this attempt.');
+ put('issueReport',card?[card.report,...(card.pipeline?.duplicate_route?['Duplicate · '+card.pipeline.duplicate_route]:[]),...(card.pipeline?.coder_retry?['Retry · '+card.pipeline.coder_retry]:[]),...(card.nudge?['Reminder · '+card.nudge.level+' · '+card.nudge.text+' · repeated '+card.nudge.repeated]:[]),...(card.runtime||[]).map(x=>x.stage+' · '+x.defect+' · '+(x.function||'')+' line '+x.line+' · '+x.method+(x.choice?' · '+x.choice:'')),...(card.pipeline?[(card.replay_of?'Replay #'+card.replay_of:'Guides · '+card.pipeline.guides.join(', '))+' · growth '+card.pipeline.growth+' · '+(card.pipeline.rejection||card.pipeline.diagnostic||'')]:[]),'Plan: '+JSON.stringify(card.plan),'Requests: '+[...card.requests,...(card.harness_requests||[])].map(q=>q.id?
+    q.id+' '+q.tool+' '+q.argument+' ('+q.cost+' units, '+q.ms+' ms'+(q.role==='planner'&&!card.budget?.retained.includes(q.id)?', dropped':'')+')':q.tool).join(', '),
+  ...(card.budget?['Endpoint task · '+card.target+' · first '+card.endpoints.first+' · last '+card.endpoints.last,
+  'Evidence · '+card.budget.spent+'/'+card.budget.allowance+' units · '+card.budget.input_tokens+' input tokens · '+card.budget.output_tokens+' generated · '+(card.budget.efficiency??'—')+' retained pairs / 1k input tokens']:[]),
+  'Tests: '+card.tests.map(t=>t.before+' → '+t.after).join(' / '),'Code: '+card.code_file].join('\n'):c.nodes[c.active]?.report||'No evidence yet');
+ put('issueCosts',recent.length+' focused turns in view · '+recent.reduce((n,r)=>n+r.solve.exact_gain,0)+' retained exact pairs · '+duration(recent.reduce((n,r)=>n+r.seconds,0))+' · '+recent.reduce((n,r)=>n+r.executions,0)+' worker executions');
+ if(first&&location.hash==='#issues')requestAnimationFrame(()=>el('issues').scrollIntoView())
+}
+for(const id of ['issueBook','issueName'])el(id).onchange=()=>{followIssue=false;renderIssues(investigationData)};
+el('issueFollow').onclick=()=>{followIssue=true;renderIssues(investigationData)};
+
+function fishbone(l,chart){
+ const groups=new Map();put('odds','');
+ for(const [name,[wins,tries]] of Object.entries(l.helpers||{}).sort()){
+  const [cause,helper]=name.split('/');
+  row('odds',[cause+' / '+helper,wins+' / '+tries,percent((wins+1)/(tries+2))]);
+  if(tries>wins){
+   if(!groups.has(cause))groups.set(cause,[]);
+   groups.get(cause).push([helper,tries-wins])
+  }
+ }
+ const causes=Object.entries(l.causes||{}).sort((a,b)=>b[1]-a[1]);
+ const lines=['ishikawa-beta','  Parser edits without improvement'];
+ const total=causes.reduce((n,c)=>n+c[1],0);
+ put('fishNote',total+' attempts without improvement · one primary symptom per attempt');
+ put('bones','');
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ const height=84+Math.ceil(causes.length/2)*86;
+ svg.setAttribute('viewBox','0 0 510 '+height);svg.setAttribute('aria-label','Stalled edits by symptom');
+ function shape(tag,attrs,value){
+  const node=document.createElementNS(svg.namespaceURI,tag);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  if(value!=null)node.textContent=value;svg.append(node)
+ }
+ const line=(x1,y1,x2,y2)=>shape('line',{x1,y1,x2,y2,stroke:'#59857d','stroke-width':2});
+ const label=(x,y,msg,color,size)=>shape('text',{x,y,fill:color,'font-size':size,'text-anchor':'middle'},msg);
+ line(255,12,255,height-53);
+ causes.forEach(([cause,num],i)=>{
+  lines.push('    '+cause);
+  for(const [role,amount] of groups.get(cause)||[])lines.push('      '+role,'        '+amount);
+  const x=i%2?399:111,y=20+Math.floor(i/2)*86;
+  line(x,y+30,255,y+64);
+  label(x,y,cause+' · '+num,'#8de6c6',14);
+  const top=[...(groups.get(cause)||[])].sort((a,b)=>b[1]-a[1])[0];
+  if(top)label(x,y+19,'Most frequent · '+top[0]+' × '+top[1],'#b6c9c6',11)
+ });
+ if(!total)lines.push('    No failures yet');
+ shape('rect',{x:150,y:height-55,width:210,height:42,rx:9,fill:'#26443f'});
+ label(255,height-29,'No gain · '+total,'#e1fff4',15);
+ el('bones').append(svg);put('mermaid',chart||lines.join('\n'))
+}
+let traceRows,traceData;
+let pinnedNode;
+function showNode(r){
+ pinnedNode=r.id;
+ const v=r.review||{};
+ const desc=['#'+r.id+' · Book '+r.book+' · '+r.model+' · '+r.helper,
+  r.learning?('Quality '+(r.quality??'–')+' · gain '+r.improvement+' · '+(r.passed?'solved':r.reject_stage||'evaluated')+
+   (r.returned!=null?' · '+r.returned+' returned / '+r.expected+' expected':'')+(r.arm?' · '+r.arm:'')):'Earlier phase',
+  'Incoming card '+(r.card_id?'#'+r.card_id:'–')+' · code base '+(r.base_id?'#'+r.base_id:r.learning?'scaffold':'–')];
+ const credit=traceData.delayed?.[r.id]||[];
+ if(credit.length)desc.push('Learning targets · '+credit.map(c=>'#'+c.id+' ('+(c.age?'lag '+c.age:'direct')+') '+c.target.toFixed(7)).join(' · '));
+ if(v.coder)desc.push('Coder → '+v.coder);
+ if(v.harness)desc.push('Harness → '+v.harness);
+ if(!v.coder&&!v.harness)desc.push('No outgoing request recorded.');
+ put('traceInfo',desc.join('\n'))
+}
+function drawChain(){
+ const root=traceRows.get(+el('target').value);put('diagram','');put('traceInfo','');
+ if(!root)return;
+ showNode(root);
+ const depth=new Map(),edges=[];
+ function visit(r,d){
+  if(d>8||d<=(depth.get(r.id)??-1))return;
+  depth.set(r.id,d);
+  if(d===8)return;
+  for(const key of ['card_id','base_id']){
+   const p=traceRows.get(r[key]);
+   if(p&&p.id<r.id)visit(p,d+1)
+  }
+ }
+ visit(root,0);
+ const columns=Array.from({length:Math.max(...depth.values())+1},()=>[]);
+ for(const [i,d] of depth){
+  columns[d].push(i);
+  for(const key of ['card_id','base_id']){
+   const parent=traceRows.get(i)[key];
+   if(depth.has(parent))edges.push([parent,i,key==='card_id'])
+  }
+ }
+ const w=columns.length*245,h=106*Math.max(...columns.map(c=>c.length))+26;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('aria-label','Code and SIM ancestry, up to eight hops');
+ const positions=new Map();
+ columns.forEach((col,d)=>col.forEach((id,i)=>positions.set(id,[w-221-d*245,h*(i+.5)/col.length])));
+ function add(tag,attrs,text,parent=svg){
+  const node=document.createElementNS(svg.namespaceURI,tag);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  if(text!=null)node.textContent=text;parent.append(node);return node
+ }
+ for(const [from,to,card] of edges){
+  const [a,b]=positions.get(from),[x,y]=positions.get(to),dy=card?-14:14,color=card?'#ffba86':'#7ee4bd';
+  const far=x-a>245,bend=far?(card?9:h-9):null;
+  const path=far?'M'+(a+195)+' '+(b+dy)+' Q'+(a+224)+' '+bend+' '+(a+235)+' '+bend+' H'+(x-32)+' Q'+(x-14)+' '+bend+' '+(x-6)+' '+(y+dy):
+   'M'+(a+195)+' '+(b+dy)+' C'+(a+220)+' '+(b+dy)+' '+(x-28)+' '+(y+dy)+' '+(x-6)+' '+(y+dy);
+  add('path',{d:path,stroke:color,'stroke-width':1.8,'stroke-dasharray':card?'5 3':'none',fill:'none'});
+  add('path',{d:'M'+x+' '+(y+dy)+' l-8 -4 v8 Z',fill:color})
+ }
+ for(const [i,[x,y]] of positions){
+  const r=traceRows.get(i),g=add('g',{role:'button',tabindex:0,style:'cursor:pointer'});
+  add('rect',{x,y:y-39,width:195,height:78,rx:8,fill:r.passed?'#115649':'#203234',stroke:r.improvement?'#7ee4bd':'#476364'},null,g);
+  const label=(v,dy,color)=>add('text',{x:x+9,y:y+dy,fill:color,'font-size':12},v,g);
+  label('#'+i+' · B'+r.book+' · '+r.model,-18,'#ebf4f0');
+  label(r.helper+(r.passed?' · SOLVED':r.improvement?' · +'+r.improvement.toFixed(6):''),4,'#7ee4bd');
+  label(r.review?.coder?'Coder suggestion':r.learning?'Summary card / edit':'Legacy summary',24,'#ffba86');
+  g.onclick=()=>showNode(r);g.onkeydown=e=>{if(e.key==='Enter')showNode(r)}
+ }
+ el('diagram').append(svg);el('diagram').scrollLeft=w
+}
+function destinations(preferred){
+ const mode=el('destination').value;
+ const prev=preferred||+el('target').value;
+ const candidates=[...traceRows.values()].filter(r=>r.learning).reverse().filter(r=>mode==='all'||(r.improvement&&(mode!=='cross'||(r.card_id&&traceRows.get(r.card_id)?.model!==r.model)))).map(r=>({target:r.id}));
+ const t=el('target');
+ t.replaceChildren(...candidates.map(e=>{
+  const r=traceRows.get(e.target);
+  return new Option('#'+r.id+' · B'+r.book+' · '+r.model+' · '+(r.passed?'SOLVED':r.improvement?'+'+r.improvement.toFixed(6):'no gain'),r.id)
+ }));
+ t.value=candidates.find(e=>e.target===prev)?.target||candidates.find(e=>traceRows.get(e.target).passed)?.target||candidates[0]?.target||'';
+ drawChain()
+}
+function ledger(){
+ put('requests','');
+ const filter=el('requestType').value,book=+el('requestBook').value;
+ for(const item of [...traceData.requests].reverse()){
+  if((book&&book!==item.book)||(filter!=='All'&&item.status!==filter))continue;
+  const r=traceRows.get(item.id),a=document.createElement('article'),btn=document.createElement('button');
+  btn.textContent='#'+item.id+' · B'+item.book;
+  btn.onclick=()=>{showNode(r);el('traceInfo').scrollIntoView({block:'center'})};
+  a.append(btn,' '+r.model+' · '+item.status);
+  const text=document.createElement('div');text.textContent=r.review.harness||'No harness text';a.append(text);
+  const note=document.createElement('small');
+  note.textContent='Deliveries '+item.uses+' · '+(item.next?(item.probe_match?'Matching probe':'Different probe')+' #'+item.next:'Awaiting next visit')+
+   (item.branch?' · Hypothesis match #'+item.branch:'')+(item.pass?' · Later pass #'+item.pass:'');
+  if(item.receipt)note.textContent+=' · Check #'+item.receipt.id+' '+item.receipt.check+' = '+item.receipt.observed;
+  a.append(note);
+  for(const id of item.gains){
+   const jump=document.createElement('button');jump.textContent='Gain ↗ #'+id;
+   jump.onclick=()=>{el('destination').value='gain';destinations(id);el('lineage').scrollIntoView()};
+   a.append(' ',jump)
+  }
+  el('requests').append(a)
+ }
+ if(!el('requests').childElementCount)put('requests','No matching requests.')
+}
+function renderLineage(data){
+ const a=data.analytics,t=a?.traces;
+ el('lineageLink').hidden=el('lineage').hidden=!t;
+ if(!t)return;
+ traceRows=new Map([...t.earlier,...a.history].map(r=>[r.id,r]));traceData=t;
+ const delivered=t.links.filter(e=>e.reviewed),gains=delivered.filter(e=>e.gain);
+ put('traceStats',delivered.length+' review deliveries · '+gains.length+' followed by gains · '+gains.filter(e=>e.cross).length+' across models');
+ put('handoffs','');
+ const plain=t.links.filter(e=>!e.reviewed);
+ put('exposure',gains.length+' / '+delivered.length+' after review cards · '+plain.filter(e=>e.gain).length+' / '+plain.length+' after summaries. Retrieval is selective. Short text may include placeholders.');
+ for(const e of [...gains].sort((a,b)=>b.gain-a.gain)){
+  const src=traceRows.get(e.source),dst=traceRows.get(e.target);
+  const tr=row('handoffs',['',src.model,dst.model,src.book+' → '+dst.book,e.gain.toFixed(7),e.suggestion?'Detailed':'Short or missing']);
+  const button=document.createElement('button');button.textContent='#'+e.source+' → #'+e.target;
+  button.onclick=()=>{el('destination').value='gain';destinations(e.target);el('lineage').scrollIntoView()};
+  tr.cells[0].append(button)
+ }
+ const open=t.requests.filter(r=>r.status==='Unverified').length;
+ put('requestStats',t.requests.length+' reviews · '+open+' unverified requests · '+t.requests.filter(r=>r.probe_match).length+' next-probe matches · '+t.requests.filter(r=>r.branch).length+' hypothesis matches');
+ const s=el('requestBook'),book=s.value;
+ s.replaceChildren(new Option('All books',''),...[...new Set(t.requests.map(r=>r.book))].sort((a,b)=>a-b).map(n=>new Option(n,n)));
+ s.value=book||'';
+ put('comparison','Up to eight hops · exposure does not prove adoption. '+(Object.entries(t.trial).map(([arm,v])=>arm+' · '+v.wins+'/'+v.attempts+' wins · gain '+v.gain.toFixed(6)).join(' / ')||'No controlled cooperation trials yet.'));
+ const lastNode=pinnedNode;
+ destinations();ledger();
+ if(!lastNode&&location.hash==='#lineage')el('lineage').scrollIntoView();
+ if(lastNode&&traceRows.has(lastNode))showNode(traceRows.get(lastNode))
+}
+el('destination').onchange=()=>destinations();el('target').onchange=drawChain;
+el('requestBook').onchange=el('requestType').onchange=ledger;
+
+let latestData,reviewLimit=25,renderKey='';
+function renderFeed(){
+ const selected=el('reviewBook').value;
+ const reviews=(latestData.analytics?.history||latestData.rows).filter(r=>r.review?.probe&&(!selected||String(r.book)===selected)).reverse();
+ el('outgoing').hidden=!reviews.length;
+ put('feedNote',reviews.length+' reviews · after gains or every fourth stall · independent of ranking window');
+ put('feed','');
+ for(const r of reviews.slice(0,reviewLimit)){
+  const item=document.createElement('article'),btn=document.createElement('button');
+  btn.textContent='#'+r.id+' · B'+r.book;
+  btn.onclick=()=>{at=r.id;update();el('message').scrollIntoView({block:'center'})};
+  item.append(btn,'   '+r.model+' · '+r.helper+' · '+(r.improvement?'+'+r.improvement.toFixed(6):'no gain'));
+  const v=r.review;
+  for(const [label,value] of [['Hypothesis',v.hypothesis],['Coder',v.coder],['Harness',v.harness],['Next probe',v.probe],['Branch',v.split&&v.split.action+' · '+v.split.helper]]){
+   if(!value)continue;
+   const line=document.createElement('div'),name=document.createElement('strong');
+   name.textContent=label+' · ';line.append(name,String(value));item.append(line)
+  }
+  if(!v.coder&&!v.harness)item.append('No actionable request recorded.');
+  el('feed').append(item)
+ }
+ if(!reviews.length)put('feed','No reviews yet for this selection.');
+ if(reviews.length>reviewLimit){
+  const more=document.createElement('button');more.textContent='Show 25 more';
+  more.onclick=()=>{reviewLimit+=25;renderFeed()};el('feed').append(more)
+ }
+}
+function renderAdaptive(data){
+ const p=data.progress,l=p?.learning;
+ el('jump').hidden=el('adaptive').hidden=!l?.attempts;
+ if(!l?.attempts){if(renderKey)el('overview').open=true;renderKey='';latestData=null;return}
+ if(data.name!==latestData?.name)el('overview').open=false;
+ const key=[data.name,data.total,el('windowSize').value,el('ranking').value].join('|');
+ if(key===renderKey)return;
+ if(data.name!==latestData?.name){el('reviewBook').value='';reviewLimit=25}
+ latestData=data;renderLineage(data);
+ const all=data.analytics?.history||data.rows.filter(r=>r.learning);
+ const a=all.slice(-Number(el('windowSize').value));
+ const credits=new Map(),trace=new Map();
+ for(const r of all){
+  let recent=trace.get(r.book)||[];
+  if(r.card_id&&r.distinct_credit)recent=recent.filter(id=>id!==r.card_id);
+  if(r.card_id||r.arm==='pass'){recent.unshift(r.card_id);recent.length=Math.min(recent.length,3)}
+  trace.set(r.book,recent);
+  recent.forEach((id,i)=>id&&credits.set(id,(credits.get(id)||0)+Math.min(1,10*r.improvement)*.6**i))
+ }
+ put('scope',a.length+' of '+l.attempts+' adaptive attempts · #'+a[0]?.id+'–#'+a.at(-1)?.id+
+  (data.analytics?.history?' · full archive available':' · live server limited to latest 500 submissions · missing details shown as –'));
+ leaderboard('byModel','Model','model',a,p,credits,data.analytics?.transfers);
+ leaderboard('byStrategy','Strategy','mutation',a,p,credits,data.analytics?.transfers);
+ const dpp=a.filter(r=>r.mutation==='diverse'),known=dpp.filter(r=>Number.isInteger(r.pool));
+ put('pool',known.length?'DPP · '+known.filter(r=>r.pool>=2).length+' of '+known.length+' attempts had multiple eligible candidates · mean pool '+(known.reduce((n,r)=>n+r.pool,0)/known.length).toFixed(2):
+  dpp.length?'DPP pool sizes require the full archive monitor.':'No DPP attempts in this window.');
+ const details=data.analytics?.history?.some(r=>r.token_trial)?a:data.rows.slice(-Number(el('windowSize').value));
+ const tokenRows=details.filter(r=>r.token_trial);
+ el('tokenPanel').hidden=!tokenRows.length;
+ put('tokenBoard','');
+ put('tokenScope',tokenRows.length+' assigned attempts in view · '+tokenRows.filter(r=>r.token_trial.peers?.length).length+' with cross-book guidance');
+ const retries=tokenRows.filter(r=>r.token_trial.rounds);
+ const retrySum=k=>retries.reduce((n,r)=>n+(r.token_trial[k]||0),0);
+ const fresh=retries.filter(r=>r.token_trial.recovered);
+ put('rewindStats',retries.length?'Rewinds · '+retries.length+' triggers ('+
+   retries.filter(r=>r.token_trial.trigger==='near').length+' near) · '+retrySum('suffixes')+' suffixes / '+
+   retrySum('rounds')+' retries · '+fresh.length+' fresh · '+fresh.filter(r=>r.improvement>0).length+
+   ' improved · '+count(retrySum('retry_tokens'))+' extra tokens · '+duration(retrySum('retry_seconds')):'');
+ for(const kind of tokenArms){
+  const group=tokenRows.filter(r=>r.mutation===kind);if(!group.length)continue;
+  const split=arm=>{const g=group.filter(r=>r.arm===arm);return g.filter(r=>r.improvement>0).length+' / '+g.length};
+  row('tokenBoard',[strategyName(kind),group.length,group.filter(r=>r.token_trial.change).length,
+   group.filter(r=>!r.token_trial.positions).length,group.filter(r=>r.improvement>0).length,
+   group.reduce((s,r)=>s+r.improvement,0).toFixed(6),split('cooperate'),split('pass'),split('ordinary')])
+ }
+ const books=[...new Set([...Object.keys(l.incumbents),...Object.keys(p.winners||{}),...all.map(r=>String(r.book))])].sort((a,b)=>a-b);
+ const select=el('reviewBook'),chosen=select.value;
+ select.replaceChildren(new Option('All books',''),...books.map(n=>new Option('Book '+n,n)));
+ select.value=books.includes(chosen)?chosen:'';
+ heatmap(data,books);fishbone(l,data.analytics?.chart);renderFeed();renderKey=key
+}
+for(const id of ['ranking','windowSize'])el(id).onchange=()=>renderAdaptive(latestData);
+el('reviewBook').onchange=()=>{reviewLimit=25;renderFeed()};
+
+let valueId=new URLSearchParams(location.search).get('value')||'',valueData,valueScope='',valueKey='';
+const signed=(v,d=4)=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(d):'–';
+const tint=v=>v<0?'#ffb683':v>0?'#7ee4bd':'#b3c1c5';
+function inspectValue(id){
+ valueId=String(id);el('vedit').value=valueId;
+ update()
+}
+function valueBar(container,label,v,scale,baseline=null){
+ const bar=document.createElement('div'),name=document.createElement('span'),track=document.createElement('i'),fill=document.createElement('em'),num=document.createElement('strong');
+ bar.className='vbar';name.textContent=label;
+ const measured=container==='vparts',width=Math.abs(v)/(scale||1)*(measured?100:50);
+ fill.style.width=width+'%';fill.style.left=(measured?0:v<0?50-width:50)+'%';
+ fill.style.background=measured?'#5dbabb':tint(v);track.append(fill);
+ if(Number.isFinite(baseline)){
+  const mark=document.createElement('b');mark.style.left=100*baseline/scale+'%';track.append(mark);
+  bar.title='Base '+baseline.toFixed(7)+' · change '+signed(v-baseline,7)
+ }
+ num.textContent=measured?v.toFixed(6):signed(v,5);num.style.color=measured?'#a5dedf':tint(v);
+ bar.append(name,track,num);
+ if(measured&&Number.isFinite(baseline)){
+  const diff=document.createElement('span');
+  diff.textContent=signed(v-baseline,6);diff.style.color=tint(v-baseline);bar.append(diff)
+ }
+ el(container).append(bar)
+}
+function explainValue(){
+ const d=valueData,idx=Number(el('vtime').value);
+ if(!d)return;
+ for(const id of ['vgroups','vfeatures','vcode'])put(id,'');
+ const groups=Object.entries(d.groups);
+ const max=Math.max(...groups.map(([,v])=>Math.abs(v[idx-1])));
+ for(const [name,pair] of groups)valueBar('vgroups',name,pair[idx-1],max);
+ put('vsum',groups.length?'Sum '+signed(groups.reduce((s,[,v])=>s+v[idx-1],0),6)+' · orange lowers the estimate, green raises it.':'No matching helper source available.');
+ const features=[...d.features].sort((a,b)=>Math.abs(b[idx])-Math.abs(a[idx]));
+ for(const f of features)valueBar('vfeatures',f[0],f[idx],Math.abs(features[0][idx]));
+ const peak=Math.max(...d.lines.map(line=>Math.abs(line[idx])))||1;
+ d.lines.forEach((line,i)=>{
+  const code=document.createElement('code'),gutter=document.createElement('span'),v=line[idx];
+  gutter.textContent=String(i+1).padStart(3)+'  '+signed(v,5).padStart(8);
+  gutter.style.color=tint(v);code.style.background='rgba('+(v<0?'239,127,64':'50,201,154')+','+.35*Math.abs(v)/peak+')';
+  code.append(gutter,line[0]);el('vcode').append(code)
+ });
+ if(!d.lines.length)put('vcode','No verified source for this edit.')
+}
+function plotValues(rows,selected,focused=false){
+ const n=rows.length,avg=f=>rows.reduce((a,r)=>a+f(r.value),0)/n;
+ if(!focused)put('vcount','Through #'+rows.at(-1).id+' · '+n+' updates · '+rows.filter(r=>r.value.target>0).length+' positive targets');
+ if(!focused)put('verror','Mean absolute error · model '+avg(v=>Math.abs(v.predicted-v.target)).toFixed(4)+' · always zero '+avg(v=>Math.abs(v.target)).toFixed(4)+' · lower is better');
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 900 200');
+ const add=(type,attrs,text,parent=svg)=>{
+  const node=document.createElementNS(ns,type);
+  for(const [key,v] of Object.entries(attrs))node.setAttribute(key,v);
+  if(text!=null)node.textContent=text;
+  parent.append(node);return node
+ };
+ const scale=focused?Math.max(.0001,...rows.map(r=>Math.max(Math.abs(r.value.predicted),Math.abs(r.value.target)))):Math.max(1,...rows.map(r=>Math.abs(r.value.predicted)));
+ for(const t of focused?[scale,0,-scale]:[1,0,-1]){
+  const y=99-70*t/scale;
+  add('line',{x1:40,x2:884,y1:y,y2:y,stroke:'#385052'});
+  add('text',{x:12,y:y+4,fill:'#a9c3c2','font-size':12},signed(t,focused?3:0))
+ }
+ add('text',{x:40,y:16,fill:'#8ad4ff','font-size':13},'Prediction');
+ add('text',{x:132,y:16,fill:'#ffd095','font-size':13},'Target');
+ add('text',{x:40,y:191,fill:'#a9c3c2','font-size':12},'#'+rows[0].id);
+ add('text',{x:884,y:191,fill:'#a9c3c2','text-anchor':'end','font-size':12},'#'+rows.at(-1).id);
+ const x=i=>40+844*i/Math.max(1,n-1);
+ add('polyline',{points:rows.map((r,i)=>x(i)+','+(99-70*r.value.predicted/scale)).join(' '),stroke:'#8ad4ff','stroke-width':1,fill:'none'});
+ const dots=rows.map((r,i)=>[r,i]).sort(([a],[b])=>Number(a.id===selected)-Number(b.id===selected));
+ for(const [r,i] of dots){
+  const active=r.id===selected;
+  if(active)add('line',{x1:x(i),x2:x(i),y1:21,y2:176,stroke:'#ecffff','stroke-dasharray':'3 3'});
+  for(const key of ['target','predicted']){
+   const dot=add('circle',{cx:x(i),cy:99-70*r.value[key]/scale,r:active?5:2.4,fill:key==='target'?'#ffd095':'#8ad4ff',stroke:active?'white':'none'});
+   add('title',{},'#'+r.id+' · '+r.helper+' · prediction '+signed(r.value.predicted)+' · target '+signed(r.value.target),dot);
+   if(!focused)dot.onclick=()=>inspectValue(r.id)
+  }
+ }
+ el(focused?'focusPlot':'vplot').replaceChildren(svg)
+}
+function renderDDPP(data){
+ const history=data.analytics?.history||[];
+ const hasTrial=history.some(r=>r.token_trial?.comparison);
+ el('ddpp').hidden=!hasTrial;
+ if(!hasTrial)return;
+ const version=el('ddTrial').value||history.findLast(r=>r.token_trial?.comparison)?.token_trial.comparison||'boundary-v1';
+ const extended=version==='boundary-v1',size=extended?13:7;
+ const all=history.filter(r=>r.token_trial?.comparison===version);
+ el('ddObjectives').hidden=!extended;
+ put('ddVectors','');
+ const select=el('ddModel'),prior=select.value,models=[...new Set(all.map(r=>r.model))].sort();
+ if([...select.options].slice(1).map(o=>o.value).join('|')!==models.join('|')){
+  select.replaceChildren(new Option('All models',''),...models.map(m=>new Option(m,m)));
+  if(models.includes(prior))select.value=prior
+ }
+ const a=all.filter(r=>!select.value||r.model===select.value);
+ const blocks=models.reduce((s,m)=>s+Math.floor(a.filter(r=>r.model===m).length/size),0);
+ put('ddStatus',a.length?'From #'+a[0].id+' · '+a.length+' assignments · '+blocks+' full '+size+'-arm blocks · randomized within model':'Waiting for the first assignment in this trial.');
+ put('ddRows','');put('ddDiff','');
+ const stats={};
+ for(const kind of tokenArms){
+  const g=a.filter(r=>r.mutation===kind),n=g.length;
+  if(!n)continue;
+  const sum=f=>g.reduce((s,r)=>s+Number(f(r)||0),0);
+  const wins=sum(r=>r.improvement>0),gain=sum(r=>r.improvement),sec=sum(r=>r.seconds);
+  const checked=g.flatMap(r=>[...(r.token_trial.screens||[]),...(r.token_trial.retry_screens||[])]);
+  const fallbacks=sum(r=>r.token_trial.fallback&&!r.token_trial.recovered&&!['length','repeat_limit'].includes(r.token_trial.fallback));
+  const v=stats[kind]={win:wins/n,scored:sum(r=>!r.reject_stage&&!r.error)/n,
+   speed:gain*3600/(sec||1),tokens:sum(r=>(r.prompt_eval_count||0)+(r.eval_count||0))/n,time:sec/n};
+  const tr=row('ddRows',[strategyName(kind),n,percent(sum(r=>r.reject_stage==='contract')/n),percent(v.scored),wins,percent(v.win),gain.toFixed(5),v.speed.toFixed(5),v.tokens.toFixed(0),v.time.toFixed(2),sum(r=>r.cost?.executions)/n,
+   checked.length?checked.filter(x=>x.error).length+' / '+checked.length:'–',kind==='draft'?'–':fallbacks]);
+  tr.cells[10].textContent=(sum(r=>r.cost?.executions)/n).toFixed(2);
+  if(kind.startsWith('constrained-'))tr.style.background='rgba(85,172,255,.14)';
+  if(kind.startsWith('boundary-'))tr.style.background='rgba(50,201,154,.14)';
+  if(kind.startsWith('pareto-'))tr.style.background='rgba(175,135,255,.17)';
+  if(extended){
+   const records=g.filter(r=>r.token_trial.objectives?.actual),obs=records.map(r=>r.token_trial.objectives);
+   const probes=g.flatMap(r=>r.token_trial.boundary_checks||[]);
+   const avg=fn=>obs.length?obs.reduce((s,o)=>s+fn(o),0)/obs.length:NaN;
+   const vector=row('ddVectors',[strategyName(kind),probes.length?probes.filter(x=>x.error).length+' / '+probes.length:'–',
+    obs.length,obs.filter(o=>o.pareto).length,percent(avg(o=>Number(o.regression))),
+    obs.filter(o=>o.pairs>0).length,records.filter(r=>r.improvement>0&&r.token_trial.objectives.pairs<=0).length,
+    records.filter(r=>{
+     const d=r.token_trial.objectives.actual;
+     return r.improvement>0&&d.precision>0&&d.recall===0&&d.definition_f1===0&&d.exact===0
+    }).length,
+    records.reduce((s,r)=>s+(r.improvement>0?r.token_trial.objectives.pairs:0),0),
+    ...['recall','definition_f1','precision'].map(k=>signed(100*avg(o=>o.actual[k]),3)),
+    percent(avg(o=>o.predicted.risk))]);
+   vector.style.background=tr.style.background
+  }
+ }
+ const stages=extended?['','constrained-','boundary-','pareto-']:['','constrained-'];
+ for(const k of families)for(let j=1;j<stages.length;j++){
+  const current=stages[j]+k,previous=stages[j-1]+k;
+  const x=stats[current],y=stats[previous];if(!x||!y)continue;
+  row('ddDiff',[strategyName(current)+' − '+strategyName(previous),signed(100*(x.win-y.win),1)+' pp',signed(100*(x.scored-y.scored),1)+' pp',signed(x.speed-y.speed,5),signed(x.tokens-y.tokens,0),signed(x.time-y.time,2)])
+ }
+}
+el('ddTrial').onchange=()=>renderDDPP(latestData);
+el('ddModel').onchange=()=>renderDDPP(latestData);
+function renderHurdle(data){
+ const history=data.analytics?.history||[], tests=data.analytics?.mutations?.diagnostics;
+ const full=history.some(r=>r.hurdle), forecasts=(full?history:data.rows).filter(r=>r.hurdle);
+ const a=forecasts.slice(-Number(el('hScope').value)), scored=a.filter(r=>!r.reject_stage&&!r.error);
+ const sum=(g,fn)=>g.reduce((s,r)=>s+(fn(r)||0),0);
+ const first=el('hurdle').hidden;
+ el('hurdle').hidden=!history.length;
+ if(first&&history.length&&['#hurdle','#ddpp'].includes(location.hash))requestAnimationFrame(()=>el(location.hash.slice(1))?.scrollIntoView());
+ for(const id of ['hRates','hTokens','kgRows'])put(id,'');
+ put('hStatus',a.length?'#'+a[0].id+' – #'+a.at(-1).id+' · '+a.length+' forecasts · '+scored.length+' scored · '+a.filter(r=>r.hurdle_arm==='route').length+' routed · '+a.filter(r=>r.hurdle_arm==='control').length+' controls · '+a.filter(r=>r.hurdle_arm==='shadow').length+' shadow'+(full?'':' · recent log only'):'Waiting for logged hurdle forecasts');
+ function rate(label,g,p,y){
+  if(!g.length){row('hRates',[label,0,'–','–','–','–']);return}
+  const mean=sum(g,p)/g.length, actual=sum(g,y)/g.length;
+  const tr=row('hRates',[label,g.length,percent(mean),percent(actual),'',(sum(g,r=>(p(r)-Number(y(r)))**2)/g.length).toFixed(4)]);
+  const cell=tr.cells[4];cell.style.minWidth='140px';
+  for(const [v,color] of [[mean,'#8ad4ff'],[actual,'#ffd095']]){
+   const bar=document.createElement('div');bar.style.cssText='height:6px;margin:3px 0;background:'+color+';width:'+100*v+'%';cell.append(bar)
+  }
+ }
+ rate('Reached scoring',a,r=>r.hurdle.q,r=>!r.reject_stage&&!r.error);
+ rate('Gain | scored',scored,r=>r.hurdle.p_gain,r=>r.improvement>0);
+ rate('Tie | scored',scored,r=>r.hurdle.p_tie,r=>r.hurdle&&r.improvement===0&&r.candidate_delta===0);
+ rate('Loss | scored',scored,r=>r.hurdle.p_loss,r=>r.candidate_delta<0);
+ put('hCost','Retained gain · expected '+sum(a,r=>r.hurdle.retained).toFixed(5)+' · observed '+sum(a,r=>r.improvement).toFixed(5)+' · '+duration(sum(a,r=>r.seconds))+' · '+count(sum(a,r=>r.cost?.executions))+' executions · '+count(sum(a,r=>r.eval_count+r.prompt_eval_count))+' tokens');
+ for(const kind of tokenArms){
+  const g=history.filter(r=>r.token_trial&&r.mutation===kind);if(!g.length)continue;
+  const tr=row('hTokens',[strategyName(kind),g.length,...['hash','syntax','contract','boundary','integration'].map(k=>g.filter(r=>r.reject_stage===k).length),g.filter(r=>!r.reject_stage).length,g.filter(r=>r.improvement>0).length,sum(g,r=>r.improvement).toFixed(5)]);
+  for(let j=2;j<=6;j++)tr.cells[j].style.background='rgba(239,127,64,'+(Number(tr.cells[j].textContent)/g.length)+')'
+ }
+ put('kgStatus',tests?.length?tests.length+' proposals including seeds · '+sum(tests,r=>r.diagnostic_gain)+(sum(tests,r=>r.diagnostic_gain)===1?' discovery · ':' discoveries · ')+duration(sum(tests,r=>r.cost?.seconds))+' · '+count(sum(tests,r=>r.cost?.generated_tokens))+' generated tokens':tests?'Waiting for testgen results.':'Open a fresh ./experiment watch monitor for test results.');
+ const groups=new Map();
+ for(const r of tests||[]){
+  const k='B'+r.book+' · '+r.helper+(r.model==='seed'?' · seed':'');
+  if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)
+ }
+ for(const [k,g] of groups){
+  const last=g.at(-1);
+  row('kgRows',[k,g.length,g.filter(r=>r.status==='invalid fixture').length,sum(g,r=>r.cost?.executions),sum(g,r=>r.diagnostic_gain),last.model==='seed'?'–':last.kg_per_second.toFixed(5),last.status])
+ }
+}
+el('hScope').onchange=()=>renderHurdle(latestData);
+function renderValues(data){
+ const d=data.analytics?.codeValue;
+ el('valueLink').hidden=el('values').hidden=!d;
+ if(!d)return;
+ const key=[data.name,data.total,d.id,valueScope,valueId].join('/');
+ if(key===valueKey)return;
+ const first=!valueKey;
+ const all=data.analytics.history.filter(r=>r.value),r=all.find(r=>r.id===d.id);
+ if(!r)return;
+ if(r.helper!==valueScope)valueScope='';
+ valueData=d;
+ const rows=all.filter(x=>!valueScope||x.helper===valueScope);
+ el('vrole').replaceChildren(new Option('All helpers',''),...[...new Set(all.map(x=>x.helper))].sort().map(s=>new Option(s,s)));
+ el('vrole').value=valueScope;
+ el('vedit').replaceChildren(...[...rows].reverse().map(x=>new Option('#'+x.id+' · B'+x.book+' · '+x.helper+(x.passed?' · solved':x.reject_stage?' · '+x.reject_stage:x.improvement?' · gain':''),x.id)));
+ el('vedit').value=d.id;
+ el('vfollow').disabled=!valueId;
+ put('vhead',(valueId?'Pinned':'Following latest scored edit')+' · #'+r.id+' · Book '+r.book+' · '+r.model+' · '+strategyName(r.mutation)+' · '+all.length+' learned edits in this study · historical weights reconstructed from the score log');
+ put('vtiles','');
+ for(const [label,v] of [['Quality',d.parts?percent(r.quality):'Rejected'],['Gain',signed(r.improvement,6)],['Credit',signed(r.value.credit,6)],['Prediction',r.value.predicted],['Target',r.value.target],['After update',r.value.after],['Current estimate',d.current]]){
+  const box=document.createElement('div'),caption=document.createElement('small'),num=document.createElement('strong');
+  caption.textContent=label;num.textContent=typeof v==='number'?signed(v):v;
+  if(typeof v==='number')num.style.color=tint(v);
+  box.append(caption,num);el('vtiles').append(box)
+ }
+ put('vparts','');
+ if(d.parts){
+  const names=['Precision','Recall','Definition F1','Exact F1','Full pass'];
+  [.15,.15,.30,.35,.05].forEach((w,i)=>valueBar('vparts',names[i]+' × '+w,d.parts[i]*w,w,d.base?d.base[i]*w:null));
+  put('vbase','Weighted points · total '+r.quality.toFixed(7)+(d.base?' · white ticks show '+(r.base_id?'#'+r.base_id:'scaffold')+' · last column shows change':''))
+ }else{
+  put('vbase','Rejected at '+(r.reject_stage||'evaluation')+' · quality set to zero for training. Component measurements unavailable.')
+ }
+ explainValue();plotValues(rows,d.id);valueKey=key;
+ if(first&&location.hash==='#values')el('values').scrollIntoView()
+}
+el('vedit').onchange=()=>inspectValue(el('vedit').value);
+el('vfollow').onclick=()=>{valueId='';update()};
+el('vrole').onchange=()=>{valueScope=el('vrole').value;valueId='';update()};
+function latestScored(data){
+ return data?.analytics?.history?.findLast(r=>r.value&&!r.error&&!r.reject_stage&&(!valueScope||r.helper===valueScope))?.id
+}
+el('vtime').onchange=explainValue;
+
+let mutKey='',mutSelection='',mutState=null;
+const mutKeys=['precision','recall','definition_f1','exact_f1','quality','exact_entries','passed'];
+function mutFormat(k,d){
+ if(d==null)return '–';
+ const n=k==='exact_entries'?d:100*d;
+ if(!n)return '0';
+ const digits=Math.abs(n)<.01?5:2;
+ return (n>0?'+':'')+Number(n.toFixed(digits)).toLocaleString('en-US',{maximumFractionDigits:digits})
+}
+function mutationDetails(group){
+ mutSelection=group.name;
+ for(const tr of el('mutRows').rows)tr.classList.toggle('selected',tr.dataset.key===mutSelection);
+ put('mutFocus',group.name+' · '+group.items.length+' interventions');
+ put('mutItems','');
+ for(const r of group.items){
+  const item=document.createElement('article'),title=document.createElement('strong'),code=document.createElement('pre'),result=document.createElement('div');
+  title.textContent='L'+r.line+' · column '+r.column+' · '+r.op+' · '+r.seconds.toFixed(2)+'s';
+  code.textContent=r.line_text||'';
+  if(r.error){
+   result.className='warn';result.textContent='Unscored · '+r.error
+  }else{
+   const c=r.checks;
+   result.textContent='Exact '+r.values.exact_entries+' ('+mutFormat('exact_entries',r.delta.exact_entries)+') · missing '+c.missing+' · extra '+c.extra+' · duplicates '+c.duplicates+
+    ' · wrong text '+c.wrong_text+' · whitespace '+c.whitespace_only+' · order '+(c.order_ok?'preserved':'changed')+
+    ' · quality Δ '+mutFormat('quality',r.delta.quality)+' pp'
+  }
+  item.append(title,code,result);el('mutItems').append(item)
+ }
+}
+function drawMutations(){
+ const bucket=new Map(),book=el('mutBook').value,by=el('mutGroup').value,key=el('mutSort').value;
+ for(const r of mutState.rows){
+  if(book&&String(r.book)!==book)continue;
+  let name='B'+r.book+' / '+r.helper;
+  if(by!=='helper')name+=' · L'+r.line;
+  if(by==='site')name+=':'+r.column+' · '+r.op+' · '+r.key.slice(0,6);
+  if(!bucket.has(name))bucket.set(name,{name,items:[]});
+  bucket.get(name).items.push(r)
+ }
+ const groups=[...bucket.values()];
+ for(const g of groups){
+  const valid=g.items.filter(r=>r.delta);
+  g.n=valid.length;g.mean={};
+  for(const k of mutKeys)g.mean[k]=g.n?valid.reduce((n,r)=>n+r.delta[k],0)/g.n:null;
+  g.items.sort((a,b)=>(a.delta?.[key]??Infinity)-(b.delta?.[key]??Infinity))
+ }
+ groups.sort((a,b)=>(a.mean[key]??Infinity)-(b.mean[key]??Infinity));
+ put('mutRows','');
+ for(const g of groups){
+  const tr=row('mutRows',['',g.n,g.items.length-g.n,...mutKeys.map(k=>mutFormat(k,g.mean[k]))]);
+  tr.dataset.key=g.name;
+  const button=document.createElement('button');button.textContent=g.name;tr.cells[0].append(button);
+  tr.onclick=()=>mutationDetails(g);
+  mutKeys.forEach((k,i)=>{
+   const d=g.mean[k],td=tr.cells[i+3];
+   if(d==null)return;
+   const denom=k==='exact_entries'?mutState.baseline[g.items[0].book].values.exact_entries:1;
+   const intensity=Math.min(1,Math.sqrt(Math.abs(d)/Math.max(1,denom)));
+   td.style.backgroundColor=d===0?'#1c302f':'rgba('+(d<0?'225,86,57':'35,189,145')+','+(.18+.55*intensity)+')';
+   td.title='Mean Δ '+(k==='exact_entries'?d.toFixed(4):(100*d).toFixed(7)+' pp')+' · '+g.n+' scored'
+  })
+ }
+ if(groups.length)mutationDetails(groups.find(g=>g.name===mutSelection)||groups[0]);
+ else{put('mutFocus','Waiting for results');put('mutItems','')}
+}
+function renderMutations(data){
+ const present=data.meta.meta&&data.analytics&&'mutations' in data.analytics;
+ el('mutations').hidden=el('mutLink').hidden=!present;
+ if(!present)return;
+ const state=data.analytics.mutations,first=!mutKey;
+ const key=[data.name,state?.name,state?.status,state?.rows.length,Object.keys(state?.baseline||{}).length].join('/');
+ if(key===mutKey)return;
+ mutKey=key;mutState=state;
+ el('mutEmpty').hidden=!!state;el('mutContent').hidden=!state;
+ if(first&&location.hash==='#mutations')el('mutations').scrollIntoView();
+ if(!state){put('mutStatus','No run yet');return}
+ const books=Object.keys(state.baseline),select=el('mutBook'),chosen=select.value;
+ select.replaceChildren(new Option('All books',''),...books.map(n=>new Option('Book '+n,n)));
+ select.value=books.includes(chosen)?chosen:'';
+ put('mutStatus',state.status+' · '+state.rows.length+' / '+state.total+' edits · '+state.rows.filter(r=>r.error).length+' errors');
+ put('mutBase',books.map(n=>'B'+n+' · '+state.baseline[n].values.exact_entries+' exact · '+state.baseline[n].winner).join('   /   ')||'Checking baseline…');
+ put('mutPath','experiments/runs/mutations/'+state.name+'/');
+ drawMutations()
+}
+for(const id of ['mutBook','mutGroup','mutSort'])el(id).onchange=()=>{mutSelection='';drawMutations()};
+
+async function update(){
+ if(busy)return;busy=true;
+ try{
+ const loadState=async value=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{return await (await fetch('/state?'+new URLSearchParams({run,at,value}),{signal:controller.signal})).json()}
+  finally{clearTimeout(timer)}
+ };
+ // Already-running monitors still default to the last solution. Request
+ // the scored ID explicitly, reusing it until another helper is scored.
+ const selection=JSON.stringify([run,at,valueId,valueScope]);
+ let data=null;
+ data=await loadState(valueId||latestScored(latestData)||'');
+ const desired=valueId||latestScored(data);
+ if(desired && data.analytics?.codeValue && Number(desired)!==data.analytics.codeValue.id){
+  if(valueId&&!data.analytics.history.some(r=>r.value&&r.id===Number(valueId))){
+   valueId='';return
+  }
+  data=await loadState(desired)
+ }
+ if(selection!==JSON.stringify([run,at,valueId,valueScope]))return;
+ if(!data.runs.length){put('status','Waiting for the first experiment');return}
+ const {rows,name,status,total,current,meta}=data;
+ if(last!==data.runs.join('|')){
+ el('runs').replaceChildren(new Option('Follow newest run',''),...data.runs.map(r=>new Option(r,r)));
+ el('runs').value=run;last=data.runs.join('|')}
+ const latestId=rows.at(-1)?.id||current;
+ put('status',status+' · '+rows.length+' / '+total+' attempts'+
+   (at&&Number(at)!==Number(latestId)?' · viewing #'+current+' · latest #'+latestId:'') );
+ put('info',name+' · '+(meta.mode||'archive')+' · updated '+new Date().toLocaleTimeString());
+ put('freshness',data.analytics?.archive_complete===false?
+   'Live tail · '+(data.analytics.history_limit||60)+' rows · sections update as new records land':'Full archive · cached until source changes');
+ el('bar').max=total||1;el('bar').value=rows.length;
+ el('study').hidden=!meta.meta;
+ if(meta.meta){
+ if(!data.progress){put('status','Legacy monitor · open the current study monitor or run ./experiment watch on another port');el('study').hidden=true}
+ const estimates=data.progress?.investigations?.calibration||[];
+ el('modelForecasts').hidden=!estimates.length;
+ put('modelCosts','');
+ for(const f of estimates){
+   const tr=row('modelCosts',[f.model,f.probes?f.passed+'/'+f.probes:'—',
+     f.probes?f.warmup.seconds.toFixed(1)+'s / '+(f.warmup.input+f.warmup.output):'—',
+     f.wins+'/'+f.attempts,percent(f.probability),f.seconds==null?'—':f.seconds+'s',
+     f.input==null?'—':Math.round(f.input),f.output==null?'—':Math.round(f.output),
+     f.switch==null?'—':f.switch+'s']);
+   tr.lastChild.title=f.pair_samples?'From '+f.source+' · '+f.pair_samples+' observations':'Destination estimate or first probe';
+ }
+ const isFocused=data.progress?.capabilities?.mode==='focus';
+ for(const id of ['hFocus','vFocus']){
+   el(id).hidden=!isFocused;
+   if(isFocused)put(id,'Helper training paused in focus mode · view focused forecasts → ');
+ }
+ const caps=data.progress?.capabilities,focus=caps?.mode==='focus'&&meta.focus!=='rotate'&&data.progress?.investigations?.focus;
+ const currentFocus=focus&&focus.trace?.id===meta.focus_id;
+ const state=data.progress?.investigations?.focus;
+ const experiment=state?.trace?.continuation;
+ const showDesign=caps?.mode==='focus'&&experiment?.version===2&&(currentFocus||!meta.focus_id||meta.focus==='rotate');
+ el('designPanel').hidden=!showDesign;
+ if(showDesign){
+   const validation=state.trace.validation;
+   put('designLabel','B'+state.book+' · '+experiment.defect+' · '+experiment.trials.length+' of '+experiment.available+' screened'+
+     (Number.isInteger(experiment.remaining)?' · '+experiment.remaining+' remaining':'')+
+     (experiment.inventions?' · '+experiment.inventions+' inventor calls':''));
+   put('designTrials',experiment.trials.map(t=>[
+     ...(t.route?['Leaf '+t.route.leaf+' · draw '+percent(t.route.probability)]:[]),
+     t.family+' / '+t.name,'p '+t.forecast.mean,'KG '+t.forecast.kg,'priority '+t.forecast.priority,
+     t.error||('new '+t.new+' lost '+t.lost+' extras removed '+t.extras_removed+' missing recovered '+t.missing_removed),
+     ...(t.operator?['rule '+t.operator.wins+'/'+t.operator.attempts+' previous screen wins · estimate '+t.operator.mean]:[]),
+     'Beta('+t.posterior.map(x=>+x.toFixed(6)).join(', ')+')',
+     ...(t.forecast.sensitivity?['prior '+t.forecast.sensitivity.metric+' sensitivity '+
+       (100*t.forecast.sensitivity.rate).toFixed(1)+'% on B'+t.forecast.sensitivity.books.join(', B')]:[])].join(' · ')).concat([
+     ...(state.trace.invention?['Inventor · '+state.trace.invention.status+' · '+state.trace.invention.tested+
+       ' screened · '+(state.trace.invention.repeated?'harness replacement · ':'')+JSON.stringify(state.trace.invention.rule||{})]:[]),
+     'Selected '+(experiment.selected||'none')+' · '+state.trace.decision,
+     validation?'Full evaluation · new '+validation.new+' lost '+validation.lost+' retained '+validation.retained:
+       'No full mutation score on this turn']).join('\n'));
+ }
+ el('focusState').hidden=!currentFocus;
+ const latest=rows.slice().reverse().find(r=>r.solve?.investigation?.id===meta.focus_id&&r.solve?.investigation);
+ put('modeStatus',(caps?.entries||[]).map(x=>x.feature+' · '+x.status+' · '+x.consumer+' · last '+(x.last?'#'+x.last:'unknown')).join('\n')+
+    '\nMetric versions in view · '+[...new Set(rows.map(r=>r.metric_version||'legacy'))].join(', '));
+ put('focusTrace',currentFocus?JSON.stringify({decision:focus.trace,evidence:latest?.solve.pipeline.evidence_ids,
+     sections:latest?.solve.pipeline.prompt_sections,calls:latest?.solve.calls},null,2):'No pinned investigation in this view.');
+ if(currentFocus)put('focusState','B'+focus.book+' · '+focus.reason+' · best #'+(focus.best||'—')+' · '+(focus.trace.helper||focus.trace.action)+
+   ' · cycle '+(focus.cycle||1)+(focus.policy==='pin'?' · continuous · '+focus.measured+' measured · '+Math.round(focus.seconds)+' s':
+   ' · '+focus.measured+' measured · '+Math.round(focus.seconds)+' s · no investigation timeout')+' · '+focus.stale+'/3 before switching helper\n'+
+   (focus.stop||focus.trace.decision)+' · unmatched '+(focus.trace.residual??'—')+' · '+focus.trace.next_probe);
+ const p=data.progress||{},solved=p.solved||0,books=p.books||0;
+ if(data.progress)put('status',status+' · '+total+' attempts · '+solved+' / '+books+' books solved');
+ el('bar').max=books||1;el('bar').value=solved;
+ const winners=Object.entries(p.winners||{}).map(([n,w])=>'Book '+n+' · '+(w.replay?'replay':'#'+w.id));
+ put('coverage',winners.join('   /   ')||'No exact matches yet');
+ put('effect',(p.function_attempts?'Function edits · '+p.function_attempts+' · rejected early '+p.fast_failures+' · full evaluations '+(p.function_attempts-p.fast_failures)+'\n':'')+'Test feedback · '+(p.pairs||0)+' pairs · '+(p.test_wins||0)+' wins · mean score Δ '+(p.mean_test_delta||0)+
+ '\nRetrieval · '+Object.entries(p.retrieval_pairs||{}).map(([key,[count,value]])=>key+' '+(value/(count||1)).toFixed(3)+' ('+count+')').join('  '));
+ if(p.learning?.attempts){
+ const l=p.learning;
+ put('effect','Adaptive edits · '+l.attempts+' · AST duplicates skipped '+(l.avoided['duplicate AST']||0)+
+ '\nSIM cards '+l.cards+' ('+(l.embedded||0)+' embedded) · cross-book transfers '+l.transfer_passes+' / '+l.transfer_tests+
+ '\nFirst failed check · '+Object.entries(l.tests).map(([k,v])=>k+' '+v[0]).join(' · '));
+ }
+ put('methods','Model summary and attempt log · latest 500 submissions across phases · skipped books '+((p.skipped||[]).join(', ')||'none'));
+ }
+ put('models','');put('history','');
+ renderIssues(data);renderAdaptive(data);renderValues(data);renderMutations(data);renderHurdle(data);renderDDPP(data);
+ const active=rows.find(r=>r.id===current)||data.analytics?.history?.find(r=>r.id===current);
+ put('message','SIM memory · #'+current+(active?' · '+active.model:''));
+ const changed=rows.filter(r=>r.switched), prompts=rows.filter(r=>r.policy_changed&&!r.switched);
+ const novelty=a=>a.filter(r=>r.novel_valid).length+'/'+a.length;
+ put('switches',changed.length?'New runnable submissions · after model switch '+novelty(changed)+' · after policy change within model '+novelty(prompts)+' · switch loads '+changed.reduce((s,r)=>s+(r.load_seconds||0),0).toFixed(1)+'s':'');
+ const h=active?.harness;
+ put('decision',h?('Block '+active.block+' · plan '+active.policy+(active.parent?' from '+active.parent:'')+
+ '\nParser · '+h.problem+' × '+h.streak+'\nHarness · '+h.action+
+ (active.helper?'\nEdit '+active.helper+' · base '+(active.base_id?'#'+active.base_id:'scaffold')+' · '+(active.fast_fail?'rejected early':'full evaluation'):'')+
+ (active.learning?'\nGain '+active.improvement+' · T '+active.temperature+' · '+active.calls+' calls · '+active.hypothesis:'')+
+ (active.review?.harness?'\nHarness request · '+active.review.harness:'')+
+ (active.preflight_lines?.length?'\nPreflight fixed lines '+active.preflight_lines.join(', '):'')+
+ (active.runtime_penalty!=null?'\nRuntime penalty '+active.runtime_penalty+' · evaluation '+active.evaluation_seconds+'s':'')+
+ (h.outcome?'\nPrevious repair · reward Δ '+h.outcome.reward_delta:'')):'');
+ for(const m of new Set(rows.map(r=>r.model))){
+ const a=rows.filter(r=>r.model===m),sum=k=>a.reduce((v,r)=>v+(r[k]||0),0);
+ const best=k=>Math.max(0,...a.map(r=>r[k]||0));
+ const exact=a.filter(r=>r.expected&&!r.error).sort((x,y)=>y.exact_entries/y.expected-x.exact_entries/x.expected)[0];
+ const summary=row('models',[m,a.length,exact?(exact.book?'B'+exact.book+' · ':'')+exact.exact_entries+' / '+exact.expected:'–',best('reward').toFixed(3),sum('passed'),a.filter(r=>r.done_reason==='length').length,(sum('eval_count')+sum('prompt_eval_count')).toLocaleString(),duration(sum('seconds'))]);
+ const top=a.find(r=>r.reward===best('reward'));
+ if(top){const button=document.createElement('button');button.textContent='#'+top.id+' · '+top.reward.toFixed(3);
+ button.onclick=()=>{at=top.id;update()};summary.cells[3].replaceChildren(button)}
+ else summary.cells[3].textContent='–'
+ }
+ for(const r of rows.slice().reverse()){
+ const tr=row('history',['#'+r.id+(r.book?' · B'+r.book:''),r.policy||r.arm||'–',r.reward?.toFixed(3)??'–',r.exact_entries??'–',r.prompt_eval_count+' / '+r.eval_count,r.done_reason==='length'?'Output cap':r.error||(r.passed?'Passed':'Partial')]);
+ if(r.id===current)tr.className='selected';if(r.error||r.done_reason==='length')tr.lastChild.className='warn';
+ tr.onclick=()=>{at=r.id;update()}
+ }
+ if(active?.review?.probe)el('decision').textContent+='\nOutgoing SIM · '+[active.review.hypothesis,active.review.coder,!h&&active.review.harness].filter(Boolean).join(' · ');
+ put('notes',data.notes||'No SIM message recorded.');
+ put('path','experiments/runs/'+name+'/');put('log',data.log.join('\n')||'See scores.jsonl for archived results.');
+ }catch(error){console.error(error);put('status',error.name==='AbortError'?'Monitor timed out · retrying':'Monitor update failed · retrying');put('freshness','Waiting for the next poll')}
+ finally{busy=false;clearTimeout(window.dashboardPoll);window.dashboardPoll=setTimeout(update, data?.analytics?.archive_complete===false?5000:15000)}
+}
+el('runs').onchange=()=>{run=el('runs').value;at='';valueId=valueScope=valueKey='';update()};
+el('live').onclick=()=>{at='';valueId='';update()};update()
+</script></html>

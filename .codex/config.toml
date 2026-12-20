@@ -1,0 +1,13 @@
+default_permissions = "lexicon"
+
+[permissions.lexicon.filesystem]
+":root" = "read"
+":tmpdir" = "write"
+":slash_tmp" = "write"
+
+[permissions.lexicon.filesystem.":workspace_roots"]
+"." = "write"
+"data" = "deny"
+".git" = "read"
+".codex" = "read"
+".agents" = "read"

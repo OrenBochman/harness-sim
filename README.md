@@ -1,4 +1,26 @@
-# Harness SIM · Hello, world!
+# Harness SIM
+
+[Project specification](PROJECT.md) · [Why the study stalled](STUDY_AUDIT.md) · [Prioritized checklist](TODO.md)
+
+[Continuous multi-book study, pause and resume](experiments/META.md) · `./experiment meta --open`
+
+[Local EPUB lexicons, privacy controls and Parquet lookup](LEXICON.md)
+
+## Local experiment monitor
+
+[Run a trial and follow its logs](experiments/README.md) from the project root.
+
+```sh
+./experiment watch --open
+# Or start a trial with its own dashboard
+./experiment run --book 14 --model gemma --attempts 8 --open
+# Rotate Qwen 3.5 4B and 9B in adaptive blocks
+./experiment run --book 14 --model qwen35 --attempts 12 --open
+# Follow in a second terminal
+tail -F experiments/runs/latest/run.log
+```
+
+## Hello, world!
 
 Can a single prompt edit that helped on one task travel to another task or model?
 This CLI uses Python 3.10+ with no packages, server or account required for the demo.

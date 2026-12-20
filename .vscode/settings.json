@@ -1,0 +1,6 @@
+{
+  "files.exclude": { "data": false },
+  "explorer.excludeGitIgnore": false,
+  "search.exclude": { "data/**": true },
+  "files.watcherExclude": { "**/data/**": true }
+}
