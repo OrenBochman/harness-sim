@@ -1101,7 +1101,7 @@ async function update(){
      sections:latest?.solve.pipeline.prompt_sections,calls:latest?.solve.calls},null,2):'No pinned investigation in this view.');
  if(currentFocus)put('focusState','B'+focus.book+' · '+focus.reason+' · best #'+(focus.best||'—')+' · '+(focus.trace.helper||focus.trace.action)+
    ' · cycle '+(focus.cycle||1)+(focus.policy==='pin'?' · continuous · '+focus.measured+' measured · '+Math.round(focus.seconds)+' s':
-   ' · '+focus.measured+'/12 measured · '+Math.round(focus.seconds)+' / 1800 s')+' · '+focus.stale+'/3 before switching helper\n'+
+   ' · '+focus.measured+' measured · '+Math.round(focus.seconds)+' s · no investigation timeout')+' · '+focus.stale+'/3 before switching helper\n'+
    (focus.stop||focus.trace.decision)+' · unmatched '+(focus.trace.residual??'—')+' · '+focus.trace.next_probe);
  const p=data.progress||{},solved=p.solved||0,books=p.books||0;
  if(data.progress)put('status',status+' · '+total+' attempts · '+solved+' / '+books+' books solved');

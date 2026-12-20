@@ -56,7 +56,7 @@ class TestFocus(unittest.TestCase):
                  investigation=dict(id='test',reason='nearest',decision='gain'))))
             if i==7:
                 self.assertEqual(f.select([23,5],{},23),5)
-        self.assertIsNone(f.select([23,5],b,23))
+        self.assertEqual(f.select([23,5],b,23),5)
         f=fp.Investigation(dict(focus='pin',focus_id='test'))
         self.assertEqual(f.select([23,5],b,23),23)
         for i in range(3):

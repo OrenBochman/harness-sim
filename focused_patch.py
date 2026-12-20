@@ -64,8 +64,6 @@ class Investigation:
         self.last=(self.last+[state['decision']])[-3:]
         if r['passed']:
             self.stop='Solved'
-        elif self.policy!='pin' and (self.measured>=12 or self.seconds>=1800):
-            self.stop='Investigation budget reached'
         elif self.stale>=3:
             self.stale=0
             self.branch+=1
