@@ -1,5 +1,32 @@
 # Harness SIM priorities
 
+- [ ] refactor to use petting zoo AECEnv for the multi-agent environment.
+
+- [ ] I think we must make the project much more agent friendly 
+    1. [ ] change the architecture so as to reduce token consumption. 
+    2. [ ] introduce an execution entry point that agents can investigate from.
+    3. [ ] support conditional loading via inspection of header metadata  -- i.e. support a grep "---\n\n*\n\n---" pattern to extract and evaluate header to determine if the content should be loaded 
+    3. [ ] create a unified interface for the agents and a parent class. [Reducing code repetition & facilitate inspection of fewer & shorter units of information]
+    4. [ ] implement BAML (boundary-aware markup language) to ensure LLM output conforms to requested boundaries.
+    5. [ ] structure reusable RL components to support swapping out their algorithms and policies easily. We want to be able to scale from a UCB bandit, >> Thompson Sampling >> contextual bandit >> hierarchical RL >>  >> full multi-agent RL. with minimal fuss.
+    6. Context engineering This is a hard requirements for paid agents but a preferred practice for unpaid agents as well.
+    6. [ ] many long running processes (like SIM message generation) create unbounded token streams. As such they should be excluded from flooding into LLM context. Yet they contain valuable information that may be needed later for debugging, evaluation or policy learning. Thus such information must be hidden and accessed via metered "tooling". (sampling, filtering, search, summarization, compacting, CoreSet creation.) 
+    7. [ ] Where there are both paid and unpaid LLM in the system, we require that unbounded information streams not be inaccessible to paid agents, they should be preprocessed by a local unpaid model and the resulting token bounded summary be made available to the paid agents. This can include up to three samples - if requested for the purpose of generating code to access/process it.
+
+- [ ] We should support agent specialization. 
+    1. [ ] Lets start by adding rl-glue like interface support for our agents and harness.
+        1. [ ] Add rl-glue as a dependency and ensure it is properly integrated into the project.
+        2. [ ] Refactor the agents with the necessary hooks and interfaces to connect our agents to the rl-glue framework.
+        3. [ ] Extend BaselineAgent with LLM-based decision making capabilities.
+        
+
+    2. [ ] Steering: it can read user input access chat history compact it. Route the relevant information to the appropriate agents or components for further processing, and monitor their SIM messages and update the user as to the current state and progress regarding their steering recommendations.
+       - [ ] the gains in harness improvement compound over time by responding to feedback. 
+       - Agents are often unable to perform the requested actions with the given state (i.e. they see incomplete or limited context.)
+      If they raise an issue the harness improvement agent should respond to remedy the situation.
+         by providing additional context, guidance, or corrective actions to enable the agent to successfully perform the requested actions.
+     - [ ] Each capability should be inspecteble in the monitoring dashboard - to provide visibility into its current state, performance, and any issues encountered.
+
 [Project specification](PROJECT.md) · [Evidence and book queue](STUDY_AUDIT.md)
 
 **Next milestone — solve a third book and show exactly why it worked.** Start with B5, then B23. Keep a separate diagnosis queue for low-coverage books. [Run the P0 investigation](LEXICON.md#persistent-investigation-and-local-edits). P0 is implemented and checked on synthetic examples. Confirmation on the four real B5 cases remains open.
@@ -43,23 +70,4 @@
 - [ ] Build the authoring card UI with reorder, grouped alternatives, preferred choice, zoom, zen mode, steering events and version history. Trial on a small narrative before a larger Diogones or comics project.
 - [ ] I recall that the sim paper used only 10 sim messages per task and I think the gave them fairly basic coding tasks from a data set. Our approch faces scaling problems I did not expect but also exceed the original in many ways. We should consider such problems for testing RL and MARL quickly.
 
-## P4 Issues and next generation
-
-- [ ] I think we must make the project much more agent friendly 
-    1. [ ] change the architecture so as to reduce token consumption. 
-    2. [ ] introduce an execution entry point that agents can investigate from.
-    3. [ ] support conditional loading via inspection of header metadata  -- i.e. support a grep "---\n\n*\n\n---" pattern to extract and evaluate header to determine if the content should be loaded 
-    3. [ ] create a unified interface for the agents and a parent class. [Reducing code repetition & facilitate inspection of fewer & shorter units of information]
-    4. [ ] implement BAML (boundary-aware markup language) to ensure LLM output conforms to requested boundaries.
-    5. [ ] structure reusable RL components to support swapping out their algorithms and policies easily. We want to be able to scale from a UCB bandit, >> Thompson Sampling >> contextual bandit >> hierarchical RL >>  >> full multi-agent RL. with minimal fuss.
-    6. Context engineering This is a hard requirements for paid agents but a preferred practice for unpaid agents as well.
-    6. [ ] many long running processes (like SIM message generation) create unbounded token streams. As such they should be excluded from flooding into LLM context. Yet they contain valuable information that may be needed later for debugging, evaluation or policy learning. Thus such information must be hidden and accessed via metered "tooling". (sampling, filtering, search, summarization, compacting, CoreSet creation.) 
-    7. [ ] Where there are both paid and unpaid LLM in the system, we require that unbounded information streams not be inaccessible to paid agents, they should be preprocessed by a local unpaid model and the resulting token bounded summary be made available to the paid agents. This can include up to three samples - if requested for the purpose of generating code to access/process it.
-- [ ] there is great advantage in agent specialization. 
-
-    1. [ ] Steering: it can read user input access chat history compact it. Route the relevant information to the appropriate agents or components for further processing, and monitor their SIM messages and update the user as to the current state and progress regarding their steering recommendations.
-    - [ ] the gains in harness improvement compound over time by responding to feedback. 
-    - Agents are often unable to perform the requested actions with the given state (i.e. they see incomplete or limited context.)
-      If they raise an issue the harness improvement agent should respond to remedy the situation.
-         by providing additional context, guidance, or corrective actions to enable the agent to successfully perform the requested actions.
-
+    
