@@ -229,10 +229,11 @@ def diagnose(local,pages):
                 extras=extras,order=order,pairs=pairs,tags=tags,trials=[],subset=local.base is not None)
 
 
-def pool_for(local,info,pages):
+def pool_for(local,info,pages,seen=lambda key: False):
     pool={}
     for family,helper,label,code,evidence in offline_variant_generator.generate(
-            local,info,proposals,seen=seen):
+            local,info,proposals,
+            seen=lambda candidate: seen(sim_trial.fingerprint(candidate))):
         key=sim_trial.fingerprint(code)
         if key!=sim_trial.fingerprint(local.old):
             pool.setdefault(key,dict(family=family,helper=helper,name=label,code=code,key=key,evidence=evidence))
@@ -277,7 +278,7 @@ def experiment(local,pages,seen,report,design,book,parent,cached=None,limit=LIMI
     for rule in [*design.recipes[-4:],recipe]:
         if ops.valid(rule) and rule not in info['recipes']:
             info['recipes'].append(rule)
-    pool=pool_for(local,info,pages)
+    pool=pool_for(local,info,pages,seen)
     tested={t['key'] for t in info['trials']}
     pending=[item for k,item in pool.items() if k not in tested and not seen(k)]
     info['available']=len(tested)+len(pending)
