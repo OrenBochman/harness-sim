@@ -5,6 +5,7 @@ import fcntl
 import json
 from math import log, sqrt
 import os
+from pathlib import Path
 import re
 import random
 import shutil
@@ -469,6 +470,14 @@ def run(args, monitor):
             config.update(learn=True,functions=True,mode='adaptive edits')
         if args.functions:
             config.update(functions=True,mode='function edits')
+        if getattr(args,'harness_agent',False):
+            config['harness_agent'] = True
+            config['harness_model'] = getattr(args,'harness_model',None)
+            configured_model = config['harness_model']
+            configured_pool = [m.strip() for m in getattr(args,'harness_models','').split(',') if m.strip()]
+            config['harness_models'] = ([configured_model] if configured_model and configured_model != 'auto'
+                                       else configured_pool)
+            config['harness_threshold'] = max(1, getattr(args,'harness_threshold',3))
         if getattr(args,'rewind',None) is not None:
             config['rewind'] = args.rewind
             if args.rewind and config.get('parser_tokens') not in ('constrained','boundary'):
@@ -553,6 +562,15 @@ def run(args, monitor):
                     except (URLError, TimeoutError, ConnectionError) as exc:
                         report(f'B14 refactor interrupted ({type(exc).__name__}) · keeping original')
                 solver = None
+                harness_loop = None
+                if config.get('harness_agent'):
+                    from harness_agent import HarnessImprovementLoop
+                    harness_loop = HarnessImprovementLoop(
+                        Path(__file__).resolve().parent,
+                        model=config.get('harness_model'),
+                        models=config.get('harness_models'),
+                        threshold=config.get('harness_threshold',3),
+                        report=report)
                 if config.get('solve'):
                     from solve_mode import Solver
                     solver = Solver(study)
@@ -577,6 +595,15 @@ def run(args, monitor):
                                 break
                         else:
                             study.attempt(log,events)
+                        if harness_loop and study.last and study.last.get('end_block'):
+                            intervention = harness_loop.run(
+                                folder/'scores.jsonl', checkpoint=True, block=study.block,
+                                sim_path=folder/'sim.jsonl')
+                            save(folder/'harness-intervention.json', intervention)
+                            if intervention.get('restart_required'):
+                                report('Harness changed; checkpointed. Resume to load the new code.')
+                                (folder/'HARNESS_RESTART').write_text(json.dumps(intervention))
+                                break
                         failures = 0
                     except (URLError,TimeoutError,ConnectionError) as error:
                         failures += 1

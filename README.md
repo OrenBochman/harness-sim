@@ -1,6 +1,6 @@
 # Harness SIM
 
-[Project specification](PROJECT.md) · [Why the study stalled](STUDY_AUDIT.md) · [Prioritized checklist](TODO.md)
+[Project specification](PROJECT.md) · [Why the study stalled](STUDY_AUDIT.md) · [Prioritized checklist](TODO.md) · [Experiment analysis playbook](EXPERIMENT_ANALYSIS_PLAYBOOK.md)
 
 [Continuous multi-book study, pause and resume](experiments/META.md) · `./experiment meta --open`
 

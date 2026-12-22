@@ -1,4 +1,4 @@
-Intially, i wanted to just use https://github.com/andnp/coursera-rl-glue rl-glue interface for my experiments.
+Intially, i waletnted to just use https://github.com/andnp/coursera-rl-glue rl-glue interface for my experiments.
 However some other suggestions led me to consider using PettingZoo AECEnv for a more structured multi-agent environment.
 and an agent 
 
@@ -16,7 +16,8 @@ class BaseAgent:
     def update(self, obs, action, reward, next_obs, done): pass
 
 class OllamaWorker(BaseAgent):
-    def __init__(self, model: str, role: str):
+    def __init__(self, model: str, 
+    role: str):
         self.model, self.role = model, role
 
     def act(self, obs: dict) -> str:

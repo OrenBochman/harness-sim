@@ -111,6 +111,11 @@ def main():
                       help='Compare targeted cross-model SIM requests with independent edits')
     meta.add_argument('--learn',action='store_true',help='Enable incumbent-based adaptive function search')
     meta.add_argument('--restart-ollama',action='store_true',help='Try systemd recovery after repeated outages')
+    meta.add_argument('--harness-agent',action='store_true',help='Enable checkpoint-gated harness patch proposals')
+    meta.add_argument('--harness-model',help='Local model used to propose harness diffs, or auto for adaptive selection')
+    meta.add_argument('--harness-models',default='qwen3.5:9b,robit/ornith:9b,qwen2.5-coder:7b,gemma4:e4b,qwen3.5:4b,qwen2.5-coder:1.5b,codegemma:2b',
+                      help='Comma-separated adaptive harness model pool')
+    meta.add_argument('--harness-threshold',type=int,default=3,help='Repeated SIM requests before proposing a harness patch')
     meta.add_argument('--embed-model',help='Optional local Ollama model for batched SIM embeddings')
     meta.add_argument('--functions', action='store_true',help='Generate one helper per attempt')
     meta.add_argument('--solve',type=int,help='Prioritize this book, then work through unsolved books. 0 returns to trials')

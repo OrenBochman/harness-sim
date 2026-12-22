@@ -1,0 +1,32 @@
+NAME,ID,SIZE,MODIFIED,BEST_USE_CASE
+robit/ornith:9b,dde20d3c5f47,5.6 GB,10 seconds ago,Lightweight local agentic coding and structured reasoning
+qwen3.5:9b,56671c2ab938,6.6 GB,25 seconds ago,"Balanced general-purpose reasoning, coding, and tool calling"
+qwen3.5:4b,d8b0f5e9760c,3.3 GB,47 seconds ago,"Fast local assistant, summarization, and low-VRAM tasks"
+embeddinggemma-2:latest,f4981a15b998,1.3 GB,About a minute ago,High-quality multilingual text embeddings for RAG and semantic search
+qwen3.8:27b,aaee06c39dcf,17 GB,About a minute ago,"Complex multi-step reasoning, deep analysis, and heavy coding"
+qwen3:14b,bdbd181c33f2,9.3 GB,About a minute ago,"Strong mid-size general reasoning, writing, and structured extraction"
+qwen2.5-coder:14b,9ec8897f747e,9.0 GB,2 minutes ago,"Mid-size code generation, refactoring, and debugging"
+gemma2:latest,ff02c3702f32,5.4 GB,2 minutes ago,"General creative writing, summarization, and conversational tasks"
+gemma4:26b,001e5dafc3c7,18 GB,26 minutes ago,"High-capability general reasoning, synthesis, and complex instruction following"
+phi4-mini:latest,78fad5d182a7,2.5 GB,28 minutes ago,"Compact math, logic, and structured reasoning on tight hardware"
+llama3.2:1b,baf6a787fdff,1.3 GB,30 minutes ago,"Ultra-fast edge inference, simple classification, and lightweight chat"
+qwen2.5-coder:1.5b,d7372fd82851,986 MB,32 minutes ago,Fast inline code autocomplete (FIM) and simple script generation
+lfm3:1.7b,b36a103fe2f8,1.1 GB,32 minutes ago,Low-memory liquid foundation model for fast edge text generation
+nomic-embed-text:latest,0a109f422b47,274 MB,33 minutes ago,"Fast, lightweight dense text embeddings for local vector databases"
+reader-lm:1.5b,33da2b9e0afe,934 MB,34 minutes ago,Converting raw HTML web pages into clean Markdown
+granite4:350m-h,7145075ed3d6,366 MB,35 minutes ago,"Ultra-compact enterprise text classification, routing, and extraction"
+functiongemma:270m,7c19b650567a,300 MB,36 minutes ago,Sub-second deterministic function calling and API tool routing
+qwen3:32b,030ee887880f,20 GB,46 minutes ago,"Heavyweight reasoning, nuanced writing, and complex agent workflows"
+qwen3-coder:30b,06c1097efce0,18 GB,46 minutes ago,"Large-scale repository coding, architecture design, and complex debugging"
+deepseek-r1:32b,edba8017331d,19 GB,47 minutes ago,"Deep chain-of-thought math, formal logic, and algorithmic problem solving"
+deepseek-r1:14b,c333b7232bdb,9.0 GB,47 minutes ago,"Mid-size chain-of-thought reasoning for math, logic, and code verification"
+gemma4:e4b,dc35e8d9c606,6.6 GB,50 minutes ago,Efficient multimodal/text everyday assistant with low VRAM footprint
+qwen3.6:latest,a7eb95c53bcf,22 GB,51 minutes ago,"Flagship local general intelligence, deep synthesis, and complex tasks"
+dicta-il/DictaLM-3.0-1.7B-Thinking:bf16,3a6dd1f16281,3.4 GB,About an hour ago,"Full-precision Hebrew reasoning, morphology, and NLP tasks"
+dicta-il/DictaLM-3.0-1.7B-Thinking:q8_0,c536aca80ae3,1.8 GB,About an hour ago,Quantized fast Hebrew reasoning and text processing with lower RAM
+nemotron-3.5-decision:8b,a01f9cae4622,8.9 GB,About an hour ago,"Agentic decision-making, routing, and structured policy evaluation"
+qwen2.5-coder:7b,dae161e27b0e,4.7 GB,2 hours ago,"Everyday local coding assistant, unit tests, and CLI scripting"
+codegemma:2b,926331004170,1.6 GB,2 hours ago,Low-latency IDE code completion and fill-in-the-middle suggestions
+gemma4:e2b,b37049369adf,4.6 GB,2 hours ago,Ultra-efficient edge inference and mobile/laptop local assistant
+gemma4:latest,dc35e8d9c606,6.6 GB,2 hours ago,"Default balanced Gemma 4 model for general chat, writing, and Q&A"
+tinyllama:latest,2644915ede35,637 MB,2 hours ago,"Pipeline smoke testing, benchmarking, and ultra-constrained CPU inference"
