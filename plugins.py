@@ -85,6 +85,31 @@ class PreflightPlugin:
         self.context = None
 
 
+class StructuralPlugin:
+    """Anonymous DOM/structure probes with no model or filesystem access."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+
+    def structure(self, pages, expected):
+        from structural import structure
+        return structure(pages, expected)
+
+    def landmarks(self, pages, expected):
+        from structural import landmarks
+        return landmarks(pages, expected)
+
+    def probe(self, pages, expected, selector):
+        from structural import probe
+        return probe(pages, expected, selector)
+
+    def alternatives(self, report):
+        from structural import alternatives
+        return alternatives(report)
+
+    def dispose(self) -> None:
+        self.context = None
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -103,3 +128,7 @@ def baml_plugin(context: Any, options: dict[str, Any]) -> BamlPlugin:
 
 def preflight_plugin(context: Any, options: dict[str, Any]) -> PreflightPlugin:
     return PreflightPlugin(context, options)
+
+
+def structural_plugin(context: Any, options: dict[str, Any]) -> StructuralPlugin:
+    return StructuralPlugin(context, options)

@@ -150,7 +150,9 @@ class Solver:
         # behavior or repeatedly constructing plugin state in inner loops.
         self.tool_context = Context()
         self.tool_context.plugin('plugins:preflight_plugin')
+        self.tool_context.plugin('plugins:structural_plugin')
         self.preflight_tool = self.tool_context.get('preflight_plugin')
+        self.structural_tool = self.tool_context.get('structural_plugin')
         self.focus=fp.Investigation(s.config)
         self.pause=''
         self.local_cache=None
@@ -393,8 +395,8 @@ class Solver:
         start,executions = monotonic(),meta.trial.executions
         s.book(n)
         if self.cached!=n:
-            self.structure = structural.structure(s.current_pages,s.task[1])
-            self.landmarks = structural.landmarks(s.current_pages,s.task[1])
+            self.structure = self.structural_tool.structure(s.current_pages,s.task[1])
+            self.landmarks = self.structural_tool.landmarks(s.current_pages,s.task[1])
             if n not in self.dom_reports:
                 self.dom_reports[n]=compact_dom.scan(s.current_pages,s.task[1])
             self.dom = self.dom_reports[n]
@@ -590,7 +592,7 @@ class Solver:
             if name=='css':
                 if any(t in arg for t in ('.c','nth-','body','other')):
                     return compact_dom.selector(s.current_pages,s.task[1],arg)
-                return structural.probe(s.current_pages,s.task[1],arg)
+                return self.structural_tool.probe(s.current_pages,s.task[1],arg)
             if name=='tree':
                 return self.structure
             if name=='code':
@@ -647,7 +649,7 @@ class Solver:
             options = []
             candidates = [pair] if pair else []
             if not self.visits[n]:
-                candidates.extend(structural.alternatives(self.structure))
+                candidates.extend(self.structural_tool.alternatives(self.structure))
             for candidate in candidates:
                 if (n,sim.fingerprint(candidate)) in self.seen:
                     continue

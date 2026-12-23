@@ -13,8 +13,8 @@
 - [ ] **Migrate structured contracts.** Add planner, test-spec, reviewer,
   fishbone-update, and SIM-request contracts. *(Registry added; role call sites
   still need migration.)*
-- [ ] **Migrate deterministic tools.** Wrap Bash and preflight adapters added;
-  focused-mode preflight calls now use the plugin;
+- [ ] **Migrate deterministic tools.** Wrap Bash, preflight, and structural
+  adapters; focused-mode preflight and structural calls now use the plugins;
   migrate tests, DOM/CSS
   probes, SIM search, fishbones, and skill retrieval as allowlisted plugins.
 - [ ] **Migrate roles.** Split planner, coder, tester, reviewer, and harness
