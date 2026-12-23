@@ -32,6 +32,7 @@ from harness.roles import policy_for, configure as configure_roles
 from harness.config import load as load_runtime_config
 from harness.contracts import get_contract, planner_contract, test_spec_contract, validate as validate_contract
 from harness.feedback import Inbox
+from harness.circuit import CircuitBreaker
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -212,6 +213,8 @@ class Solver:
                         'AST' if case['patched'] else 'unresolved')
         self.feedback = soup_feedback.Feedback()
         self.feedback_inbox = Inbox(s.folder/'harness-feedback.jsonl')
+        self.circuit = CircuitBreaker()
+        self.circuit_blocked = set()
         self.nine = {x['source']:x for x in json.loads(read(s.folder/'issues'/'ast-nine.json') or '[]')}
         self.pairs = {}
         self.covered = set()
@@ -614,8 +617,10 @@ class Solver:
             return {k:v for k,v in obj.items() if isinstance(v,str) or
                     (role=='test' and k in ('pages','rows') and isinstance(v,list))}
         def context():
+            hint = self.circuit.hint(n) if n in self.circuit_blocked else ''
             return (f'Book {n}. Current {summary(prior)}. Issue {symptom}. '
-                    +boundary+'\nChecks '+str(baseline)[:245]+' '
+                    + (('\nCIRCUIT BREAKER: '+hint) if hint else '') +
+                    boundary+'\nChecks '+str(baseline)[:245]+' '
                     'Coverage means expected page/headword pairs are absent. '
                     'Fishbone counts show retained gains / evaluated tries.\n'
                     +self.dom_tool.brief(self.dom)+'\n'+self.fishbone_tool.mermaid(chart,True)+'\nStructural evidence '+json.dumps(self.structure)[:780]
@@ -980,6 +985,12 @@ class Solver:
         original = code
         key = sim.fingerprint(code)
         duplicate = (n,key) in self.seen and not ast_trial
+        circuit = self.circuit.observe(n, key, duplicate=duplicate)
+        pipeline['circuit_breaker'] = circuit
+        if circuit['blocked']:
+            self.circuit_blocked.add(n)
+            pipeline['duplicate_route'] = 'circuit breaker'
+            s.report(f"#{i} · circuit breaker · {circuit['count']} repeated actions; pivot required")
         if local and local.target and role=='local coder' and code and not pipeline.get('rejection'):
             duplicate=duplicate or continuation.equivalent(code)==continuation.equivalent(old)
             if duplicate:
@@ -993,7 +1004,7 @@ class Solver:
                     key=sim.fingerprint(code)
                     duplicate=False
                 s.report(f"#{i} · duplicate helper · {pipeline['duplicate_route']}")
-        if duplicate and test_text and not (local and local.target):
+        if duplicate and test_text and not (local and local.target) and not circuit['blocked']:
             pipeline['duplicate_route']='exhausted'
             try:
                 diverse=contracts.alternatives(code,self.structure,lambda c:(n,sim.fingerprint(c)) in self.seen)

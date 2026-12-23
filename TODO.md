@@ -67,7 +67,7 @@ produce a reliable parser win; historical notes remain below unchanged.
 
 ### P0 — unblock reliable progress
 
-- [ ] Duplicate-AST circuit breaker: cache recent actions and ASTs, force a
+- [x] Duplicate-AST circuit breaker: cache recent actions and ASTs, force a
   state-changing prompt after repeats, and cap uninformative turns.
 - [ ] Release gate: run the synthetic compatibility suite and one short
   real-book smoke run after every harness change; stale dashboards and exits are
@@ -246,6 +246,8 @@ produce a reliable parser win; historical notes remain below unchanged.
 - Typed harness repair actions: update an existing plugin, add a new plugin
   module, update runtime YAML, update BAML contracts, or make a supporting
   harness edit; all actions still become deterministic, reversible patches.
+- Duplicate-AST circuit breaker with bounded recent-action history, pivot
+  instruction, and branch-local repeat cap.
 - Historical strategy experiments: mutation sensitivity, constrained/boundary
   DDPP, spin-glass/fuzz controls, function-level generation, and Bayesian
   mutation selection. These remain evidence, not default production policy.
