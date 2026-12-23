@@ -1,6 +1,6 @@
 import unittest
 
-from harness.contracts import CONTRACTS, get_contract
+from harness.contracts import CONTRACTS, get_contract, planner_contract
 from baml_contracts import parse_json_response
 
 
@@ -23,3 +23,13 @@ class ContractRegistryTests(unittest.TestCase):
                 '"alternative":"probe sibling","complaint":"missing evidence"}'
         parsed = parse_json_response(value, get_contract("review"))
         self.assertEqual(parsed["action"], "keep")
+
+    def test_planner_contract_restricts_current_tools(self):
+        contract = planner_contract(["sim_search", "plan"], ["rows"], ["select"])
+        value = '{"tool":"sim_search","argument":"issue=x","leaf":"H1",' \
+                '"drop":"","complaint":"","prediction":"x","layout":"rows",' \
+                '"api":"select"}'
+        self.assertEqual(parse_json_response(value, contract)["tool"], "sim_search")
+        bad = value.replace('"tool":"sim_search"', '"tool":"bash"')
+        with self.assertRaises(ValueError):
+            parse_json_response(bad, contract)

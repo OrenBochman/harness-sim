@@ -49,3 +49,16 @@ def get_contract(name: str) -> dict[str, Any]:
         return CONTRACTS[name]
     except KeyError as exc:
         raise KeyError(f"unknown harness contract: {name}") from exc
+
+
+def planner_contract(tools: list[str], layouts: list[str], api: list[str]) -> dict[str, Any]:
+    """Build the planner contract for the currently allowed evidence actions."""
+    return _object(
+        ["tool", "argument", "leaf", "drop", "complaint", "prediction", "layout", "api"],
+        {"tool": {"type": "string", "minLength": 1, "enum": tools},
+         "argument": string(2000), "leaf": string(80),
+         "drop": {"type": "string", "minLength": 0, "maxLength": 120},
+         "complaint": {"type": "string", "minLength": 0, "maxLength": 1000},
+         "prediction": string(1000),
+         "layout": {"type": "string", "minLength": 1, "enum": layouts},
+         "api": {"type": "string", "minLength": 1, "enum": api}})

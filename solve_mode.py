@@ -29,7 +29,7 @@ import skill_session as skills
 import hopper
 from harness import Context
 from harness.roles import policy_for
-from harness.contracts import get_contract
+from harness.contracts import get_contract, planner_contract
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -762,7 +762,7 @@ class Solver:
                 fields['tool'] = list(PLAN_TOOLS) if step<s.config['plan_requests'] and session.left>=20 else ['plan']
                 if local and local.target:
                     fields['tool'].append('abstain')
-                form = schema(fields)
+                form = planner_contract(fields['tool'], ['rows',*contracts.LAYOUTS], list(contracts.API))
                 for key,limit in [('argument',120),('leaf',8),('drop',20)]:
                     form['properties'][key]['maxLength'] = limit
                 plan = ask('planner',context()+'\n'+guides+'\nEvidence '+session.render(1700)+

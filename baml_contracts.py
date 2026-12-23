@@ -73,6 +73,8 @@ def parse_json_response(answer: str, schema: dict[str, Any]) -> dict[str, Any]:
         item = value[name]
         if rule.get("type") == "string" and not isinstance(item, str):
             raise ValueError(f"BAML contract violation: {name} must be a string")
+        if "enum" in rule and item not in rule["enum"]:
+            raise ValueError(f"BAML contract violation: {name} is not an allowed value")
         if isinstance(item, str) and (len(item) < rule.get("minLength", 0)
                                       or len(item) > rule.get("maxLength", 2**31)):
             raise ValueError(f"BAML contract violation: {name} has invalid length")
