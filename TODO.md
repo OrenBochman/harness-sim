@@ -237,6 +237,9 @@ produce a reliable parser win; historical notes remain below unchanged.
   test gates, repeated-failure handling, and decision-path traces.
 - Durable harness-feedback inbox with deduplication and repeated-request
   priority promotion.
+- Typed harness repair actions: update an existing plugin, add a new plugin
+  module, update runtime YAML, update BAML contracts, or make a supporting
+  harness edit; all actions still become deterministic, reversible patches.
 - Historical strategy experiments: mutation sensitivity, constrained/boundary
   DDPP, spin-glass/fuzz controls, function-level generation, and Bayesian
   mutation selection. These remain evidence, not default production policy.

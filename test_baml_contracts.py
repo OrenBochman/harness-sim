@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from baml_contracts import EditProposal, parse_edit_response
-from harness_agent import edit_to_diff
+from harness_agent import edit_to_diff, update_to_diff
 
 
 class BamlContractTest(unittest.TestCase):
@@ -25,6 +25,30 @@ class BamlContractTest(unittest.TestCase):
             self.assertIn("--- a/harness.py", diff)
             self.assertIn("+++ b/harness.py", diff)
             self.assertIn("+VALUE = 2", diff)
+
+    def test_typed_update_actions_target_the_right_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plugins.py").write_text("class DemoPlugin:\n    pass\n")
+            diff = update_to_diff(root, {
+                "action": "update_plugin", "target": "plugins.py",
+                "old": "class DemoPlugin:",
+                "new": "class DemoPlugin:\n    \"\"\"updated\"\"\"",
+                "reason": "add lifecycle note"})
+            self.assertIn("+++ b/plugins.py", diff)
+            with self.assertRaises(ValueError):
+                update_to_diff(root, {"action": "update_config", "target": "plugins.py",
+                                      "old": "class DemoPlugin:", "new": "x", "reason": "bad"})
+
+    def test_add_plugin_can_create_a_new_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            diff = update_to_diff(root, {
+                "action": "add_plugin", "target": "harness/new_plugin.py",
+                "old": "", "new": "def new_plugin(context, options):\n    return context\n",
+                "reason": "add a lifecycle plugin"})
+            self.assertIn("--- /dev/null", diff)
+            self.assertIn("+++ b/harness/new_plugin.py", diff)
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ from urllib.error import HTTPError, URLError
 import difflib
 
 import hopper
-from baml_contracts import EditProposal, parse_edit_response
+from baml_contracts import EditProposal, parse_edit_response, parse_json_response
 from harness import Context, run_agent
 from harness.contracts import get_contract
 
@@ -53,7 +53,7 @@ def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
         raise ValueError("edit path escapes repository")
     if any(part in {"data", "ingest", "injest", "injesr", "wiki"} for part in target.parts):
         raise ValueError("private data path in edit")
-    if target.suffix not in {".py", ".md", ".toml", ".json"}:
+    if target.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
         raise ValueError("unsupported harness edit file type")
     path = root / target
     if not path.is_file():
@@ -69,6 +69,39 @@ def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
     if not result:
         raise ValueError("deterministic diff is empty")
     return result
+
+
+def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
+    """Validate a typed harness action, then use the deterministic edit path."""
+    action = update.get('action')
+    target = Path(str(update.get('target', '')))
+    if action not in {'update_plugin', 'add_plugin', 'update_config', 'update_baml', 'edit_file'}:
+        raise ValueError('unknown harness update action')
+    if target.is_absolute() or '..' in target.parts:
+        raise ValueError('update target escapes repository')
+    if action in {'update_plugin', 'add_plugin'}:
+        if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
+            raise ValueError('plugin actions must target plugins.py or harness modules')
+        if action == 'add_plugin' and 'plugin' not in str(update.get('new', '')).lower():
+            raise ValueError('add_plugin must add a plugin registration or implementation')
+    elif action == 'update_config':
+        if target.name not in {'harness.runtime.yaml', 'harness.runtime.yml'}:
+            raise ValueError('update_config must target harness.runtime.yaml')
+    elif action == 'update_baml':
+        if target.name not in {'harness.contracts.py', 'baml_contracts.py', 'plan_contract.py'}:
+            raise ValueError('update_baml must target a contract module')
+    new_path = Path(repo).resolve() / target
+    if action == 'add_plugin' and not new_path.is_file():
+        if target.suffix != '.py' or not target.parts or target.parts[0] != 'harness':
+            raise ValueError('new plugins must be Python modules under harness/')
+        content = str(update.get('new', ''))
+        if not content.strip():
+            raise ValueError('new plugin content is empty')
+        return ''.join(difflib.unified_diff(
+            [], content.splitlines(True), fromfile='/dev/null', tofile=f'b/{target}', n=3))
+    edit = EditProposal(file=str(target), old=str(update.get('old', '')),
+                        new=str(update.get('new', '')), reason=str(update.get('reason', '')))
+    return edit_to_diff(repo, edit)
 
 
 def _text(value: Any) -> str:
@@ -245,7 +278,7 @@ class HarnessPatchAgent:
                 raise ValueError(f"patch escapes repository: {name}")
             if any(part in {"data", "ingest", "injest", "injesr", "wiki"} for part in path.parts):
                 raise ValueError(f"private data path in patch: {name}")
-            if path.suffix not in {".py", ".md", ".toml", ".json"}:
+            if path.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
                 raise ValueError(f"non-harness file in patch: {name}")
 
     def _copy_for_check(self) -> Path:
@@ -333,13 +366,16 @@ class HarnessImprovementLoop:
         self.current_model: str | None = None
         self.last_prompt = ""
         self.last_answer = ""
+        self.last_update: dict[str, Any] = {}
         self.handled: set[str] = set()
         self.retry_after: dict[str, int] = {}
         self.retry_count: Counter[str] = Counter()
         self.max_retries = 5
 
     def _context(self) -> str:
-        names = ("meta_trial.py", "solve_mode.py", "hopper.py", "dashboard.py", "harness_agent.py")
+        names = ("meta_trial.py", "solve_mode.py", "hopper.py", "dashboard.py",
+                 "plugins.py", "harness_agent.py", "baml_contracts.py",
+                 "harness/contracts.py", "harness.runtime.yaml")
         parts = []
         for name in names:
             path = self.repo / name
@@ -347,7 +383,7 @@ class HarnessImprovementLoop:
                 # Keep the patch prompt small enough for 8 GB models. The
                 # repair agent needs interfaces and nearby logic, not entire
                 # modules or experiment output.
-                parts.append(f"\n# FILE {name}\n{path.read_text(errors='replace')[:2800]}")
+                parts.append(f"\n# FILE {name}\n{path.read_text(errors='replace')[:2200]}")
         return "".join(parts)
 
     def _generate(self, request: HarnessRequest, model: str | None = None,
@@ -356,10 +392,14 @@ class HarnessImprovementLoop:
         if not model:
             return ""
         prompt = ("You are the harness-maintenance agent. A repeated SIM request is below. "
-                  "Propose the smallest safe harness-only change. Return ONLY one JSON object with "
-                  "exactly the fields file, old, new, reason. Do not return Markdown or a diff. "
-                  "The old and new fields must be different: old is an exact current snippet and "
-                  "new is the replacement code. "
+                  "Choose exactly one action and return ONLY one JSON object with fields "
+                  "action, target, old, new, reason. Allowed actions are update_plugin "
+                  "(modify an existing plugin), add_plugin (add a plugin implementation or "
+                  "registration), update_config (modify harness.runtime.yaml), update_baml "
+                  "(modify a contract module), and edit_file (a small supporting harness edit). "
+                  "target is a repository-relative path. old and new must be exact current text "
+                  "snippets and must differ; the harness creates the unified diff itself. "
+                  "Do not return Markdown or a diff. "
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
                   "requires a change.\n\nREQUEST: " + request.text +
@@ -376,8 +416,9 @@ class HarnessImprovementLoop:
         finally:
             runtime.close()
         self.last_answer = answer
-        edit = parse_edit_response(answer)
-        return edit_to_diff(self.repo, edit)
+        update = parse_json_response(answer, get_contract("harness_update"))
+        self.last_update = update
+        return update_to_diff(self.repo, update)
 
     def _retry_message(self, sim_path: str | Path | None, request: HarnessRequest,
                        reason: str, block: int) -> None:

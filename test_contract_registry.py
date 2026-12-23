@@ -7,7 +7,7 @@ from baml_contracts import parse_json_response
 class ContractRegistryTests(unittest.TestCase):
     def test_active_roles_have_named_contracts(self):
         self.assertEqual(set(CONTRACTS), {"edit", "plan", "test_spec", "review",
-                                          "fishbone_update", "sim_request"})
+                                          "fishbone_update", "sim_request", "harness_update"})
 
     def test_plan_contract_rejects_missing_boundary_fields(self):
         with self.assertRaises(ValueError):

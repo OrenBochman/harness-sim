@@ -47,6 +47,13 @@ CONTRACTS: dict[str, dict[str, Any]] = {
         ["kind", "request", "priority"],
         {"kind": string(80), "request": string(2000),
          "priority": {"type": "string", "minLength": 1, "maxLength": 20}}),
+    "harness_update": _object(
+        ["action", "target", "old", "new", "reason"],
+        {"action": {"type": "string", "minLength": 1, "maxLength": 40,
+                    "enum": ["update_plugin", "add_plugin", "update_config",
+                             "update_baml", "edit_file"]},
+         "target": string(240), "old": string(12000), "new": string(12000),
+         "reason": string(1000)}),
 }
 
 
