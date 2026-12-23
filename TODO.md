@@ -30,7 +30,7 @@
   recorded for policy cost accounting.
 - [ ] **Migrate repair safety.** Typed `RepairEpisode` lifecycle added for
   test-first repair, validation, canary, promotion, rollback, and retry; wire
-  existing patch-agent execution into the lifecycle next.
+  existing patch-agent execution is now routed through `RepairSafetyPlugin`.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
   mutations, and future RL policies the same action/state interface.
 - [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
