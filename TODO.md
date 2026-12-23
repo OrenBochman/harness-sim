@@ -141,7 +141,10 @@ long-running experiment.
 ## P1 · Make learning change a decision
 
 - [ ] **Separate coder learning from harness learning.** Treat parser improvement and environment improvement as different agents, rewards and ledgers. A coder review may report a code defect; a harness review must decide whether the prompt, tool access, SIM retrieval, model routing, tests or context budget should change. Do not count a stored complaint as harness learning until an intervention is applied, evaluated and either accepted or rolled back.
-- [ ] **Build a durable harness-feedback inbox.** Promote complaints and requests from reviews into explicit cards with source attempt, affected book/model/role, repetition count, priority, owner, status and intervention lineage. Repeated requests should increase priority and trigger a harness response, not merely remain hidden in `scores.jsonl` or a fishbone.
+- [x] **Build a durable harness-feedback inbox.** Complaints and requests now
+  become deduplicated cards with source attempt, book/model/role, repetition
+  count, priority, and status in `harness-feedback.jsonl`; repeated requests
+  are promoted to high priority and survive restarts.
 - [ ] **Make harness interventions measurable.** For every environment change record before/after cohorts, cost, parser gain, diagnostic gain, regression risk and rollback state. Add dashboard views for unread requests, acted-on requests, outstanding requests and interventions that improved later attempts.
 - [ ] **Add sticky model hopping (secondary).** Keep the current model for a minimum dwell, charge an explicit switching-time cost, and switch only when the sampled cost-adjusted advantage exceeds a margin. Compare against the existing graceful hopper on matched toy tasks before enabling it in long runs.
 - [ ] **Restore a shared action interface.** Record state, available actions, chosen action, probability, policy version, parent and outcome. Let a simple fixed rule, bandit and learned policy choose among the same probes, tests, local patches and rewrites. Make skipped learner updates visible. Replaying the ledger must reconstruct the same decision state.

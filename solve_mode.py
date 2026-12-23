@@ -31,6 +31,7 @@ from harness import Context
 from harness.roles import policy_for, configure as configure_roles
 from harness.config import load as load_runtime_config
 from harness.contracts import get_contract, planner_contract, test_spec_contract, validate as validate_contract
+from harness.feedback import Inbox
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -210,6 +211,7 @@ class Solver:
             impl.record(self.synthetic,case['source'],case['fixture'],case['defect'],case['valid'],
                         'AST' if case['patched'] else 'unresolved')
         self.feedback = soup_feedback.Feedback()
+        self.feedback_inbox = Inbox(s.folder/'harness-feedback.jsonl')
         self.nine = {x['source']:x for x in json.loads(read(s.folder/'issues'/'ast-nine.json') or '[]')}
         self.pairs = {}
         self.covered = set()
@@ -1178,6 +1180,8 @@ class Solver:
         for complaint in complaints:
             sim_requests.append(validate_contract('sim_request', {
                 'kind': 'harness_gap', 'request': str(complaint)[:2000], 'priority': 'normal'}))
+            self.feedback_inbox.submit(complaint, source_attempt=i, book=n,
+                                      model=model, role='coder', priority='normal')
             handle = self.fishbone_tool.add(harness,f'B{n} '+complaint)
             if handle:
                 harness['nodes'][handle].update(book=n,closed=False)
