@@ -55,11 +55,11 @@ Migration rule: preserve the existing CLI and ledgers at every stage; move one
 boundary at a time and require replay plus synthetic tests before changing the
 long-running experiment.
 
-- [ ] BAML failure recovery --> actions to use when BAML contract is broken by LLM
-  -   [ ] recover using a default value is possible (opt-in only)
+- [x] BAML failure recovery --> actions to use when BAML contract is broken by LLM
+  -   [x] recover using a default value is possible (opt-in only)
   -   [x] retry with exponential backoff and a strict correction prompt
   -   [x] disclose remaining context/evidence budget on retry
-  -   [ ] record contract-failure cost and feed it into the policy reward
+  -   [x] record contract-failure cost and feed it into the policy reward
 
 - [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
   -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 
