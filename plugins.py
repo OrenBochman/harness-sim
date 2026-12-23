@@ -264,6 +264,7 @@ class RepairSafetyPlugin:
     def __init__(self, context: Any, options: dict[str, Any]):
         self.context = context
         self.episodes = {}
+        self.agent = options.get('agent')
 
     def begin(self, request_id: str):
         from harness.repair import RepairEpisode
@@ -274,8 +275,38 @@ class RepairSafetyPlugin:
     def get(self, request_id: str):
         return self.episodes.get(request_id)
 
+    def promote(self, request_id: str, proposal):
+        if self.agent is None:
+            raise RuntimeError('repair safety plugin has no patch agent')
+        episode = self.episodes.get(request_id) or self.begin(request_id)
+        episode.transition('test')
+        episode.transition('patch', patch_id=getattr(proposal, 'patch_id', None))
+        ok, detail = self.agent.check(proposal)
+        episode.transition('validate', passed=ok, detail=detail[-500:])
+        if not ok:
+            episode.transition('rollback', reason=detail[-500:])
+            raise RuntimeError(f'patch rejected: {detail}')
+        # The patch agent applies only after its isolated copy passes the test.
+        episode.transition('canary', detail='isolated validation passed')
+        try:
+            path = self.agent.promote(proposal)
+        except Exception as exc:
+            episode.transition('rollback', reason=str(exc)[:500])
+            raise
+        episode.patch_id = getattr(proposal, 'patch_id', None)
+        episode.transition('promote', path=str(path))
+        return path
+
+    def rollback(self, request_id: str):
+        episode = self.episodes.get(request_id)
+        if episode is None or not episode.patch_id:
+            raise ValueError('repair episode has no promoted patch')
+        self.agent.rollback(episode.patch_id)
+        episode.transition('rollback', reason='operator rollback')
+
     def dispose(self) -> None:
         self.episodes.clear()
+        self.agent = None
 
 
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:

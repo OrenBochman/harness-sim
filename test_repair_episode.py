@@ -1,5 +1,6 @@
 import unittest
 
+from harness import Context
 from harness.repair import RepairEpisode
 
 
@@ -20,3 +21,17 @@ class RepairEpisodeTests(unittest.TestCase):
         episode.transition('rollback', reason='canary failed')
         episode.transition('diagnose')
         self.assertEqual(episode.state, 'diagnose')
+
+    def test_safety_plugin_tracks_isolated_promotion(self):
+        class Agent:
+            def check(self, proposal): return True, 'tests passed'
+            def promote(self, proposal): return '/tmp/patch'
+            def rollback(self, patch_id): pass
+        class Proposal:
+            patch_id = 'p1'
+        ctx = Context()
+        ctx.plugin('plugins:repair_safety_plugin', {'agent': Agent()})
+        plugin = ctx.get('repair_safety_plugin')
+        self.assertEqual(plugin.promote('r3', Proposal()), '/tmp/patch')
+        self.assertEqual(plugin.get('r3').state, 'promote')
+        ctx.close()

@@ -326,6 +326,9 @@ class HarnessImprovementLoop:
         self.threshold = max(1, threshold)
         self.report = report or (lambda message: None)
         self.agent = HarnessPatchAgent(self.repo)
+        self.repair_context = Context()
+        self.repair_context.plugin('plugins:repair_safety_plugin', {'agent': self.agent})
+        self.repair_safety = self.repair_context.get('repair_safety_plugin')
         self.hopper = hopper.GracefulHopper(self.models, seed=29)
         self.current_model: str | None = None
         self.last_prompt = ""
@@ -442,7 +445,7 @@ class HarnessImprovementLoop:
                     "reason": reason, "retry_block": block + 1, "restart_required": False}
         proposal = PatchProposal(request.request_id, patch)
         try:
-            path = self.agent.promote(proposal)
+            path = self.repair_safety.promote(request.request_id, proposal)
         except (ValueError, RuntimeError) as exc:
             self.hopper.observe(model, False, monotonic() - started)
             self.report(f"Harness patch rejected for {request.request_id} via {model}: {exc}")
