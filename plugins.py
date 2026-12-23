@@ -64,6 +64,27 @@ class BamlPlugin:
         self.contracts.clear()
 
 
+class PreflightPlugin:
+    """Allowlisted adapter around deterministic parser checks and repair gates."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+
+    def run(self, code: str, pages: list[str], contract: str | None = None):
+        from implementation import run
+        return run(code, pages, contract)
+
+    def preflight(self, code: str, cases: list[dict[str, Any]], fixture: str | None = None):
+        from implementation import preflight
+        return preflight(code, cases, fixture)
+
+    def check(self, code: str, pages: list[str], seen, repair=None, **kwargs: Any):
+        from implementation import check
+        return check(code, pages, seen, repair, **kwargs)
+
+    def dispose(self) -> None:
+        self.context = None
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -78,3 +99,7 @@ def logger_plugin(context: Any, options: dict[str, Any]) -> LoggerPlugin:
 
 def baml_plugin(context: Any, options: dict[str, Any]) -> BamlPlugin:
     return BamlPlugin(context, options)
+
+
+def preflight_plugin(context: Any, options: dict[str, Any]) -> PreflightPlugin:
+    return PreflightPlugin(context, options)
