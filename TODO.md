@@ -80,8 +80,11 @@ produce a reliable parser win; historical notes remain below unchanged.
 
 ### P1 — make learning change a decision
 
-- [ ] Separate coder learning from harness learning with distinct agents,
-  rewards, ledgers, and rollback decisions.
+- [x] Separate coder learning from harness learning with distinct agents,
+  rewards, ledgers, and rollback decisions. Coder attempts now append to
+  `coder-learning.jsonl`; harness interventions append to
+  `harness-learning.jsonl`, with idempotent event IDs and explicit
+  promotion/rollback status.
 - [ ] Measure interventions with before/after cohorts, cost, parser gain,
   diagnostic gain, regression risk, and rollback; expose these in the dashboard.
 - [ ] Make SIM lineage actionable from author through retrieval, prompt,

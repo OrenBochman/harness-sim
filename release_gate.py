@@ -24,6 +24,7 @@ import dashboard
 COMPATIBILITY_MODULES = (
     "test_baml_contracts", "test_baml_plugin", "test_circuit",
     "test_contract_registry", "test_dashboard", "test_events",
+    "test_learning_ledgers",
     "test_harness_runtime", "test_policy_plugin", "test_role_plugin",
     "test_runtime_config", "test_tool_plugins", "test_release_gate",
     "test_orchestration", "test_feedback", "test_harness_agent",

@@ -20,6 +20,7 @@ from meta_memory import Memory, read, records, request_from, signature
 import sim_trial as sim
 from sim_trial import trial
 from trial_control import Controller
+from learning_ledgers import LearningLedger
 
 METHODS = ('best', 'weighted', 'bm25', 'agent', 'none')
 
@@ -123,6 +124,8 @@ def load_book(n, identity):
 class Study:
     def __init__(self, folder, config, report):
         self.folder, self.config, self.report = folder, config, report
+        self.coder_learning = LearningLedger(folder/'coder-learning.jsonl', 'coder')
+        self.harness_learning = LearningLedger(folder/'harness-learning.jsonl', 'harness')
         self.memory = Memory(config.get('portfolio',False))
         self.methods = METHODS + (('portfolio',) if self.memory.portfolio else ())
         self.memory.import_runs(folder.parent, folder)
@@ -223,6 +226,15 @@ class Study:
             self.winners[n] = dict(replay=r['parent'],reward=r['parent_score'])
         if r['passed'] and r['reward'] > self.winners.get(n,{}).get('reward',-1):
             self.winners[n] = dict(id=r['id'],reward=r['reward'],model=model)
+        promoted = self.winners.get(n, {}).get('id') == r['id']
+        self.coder_learning.append(
+            'attempt', event_id=f"attempt:{r['id']}", attempt_id=r['id'],
+            book=n, model=model, reward=r.get('reward'),
+            gain=r.get('improvement'), cost=r.get('seconds'),
+            parent=r.get('parent'),
+            status=('promoted' if promoted else 'accepted' if r.get('passed') else 'rejected'),
+            rollback='retained' if promoted else 'not_promoted',
+        )
         self.best[n] = max(self.best.get(n,0),r['reward'])
         if self.winners.get(n,{}).get('id') == r['id']:
             (self.folder/f'winner-{n}.txt').write_text(read(self.folder/f"{r['id']}.code.txt"))
@@ -615,6 +627,18 @@ def run(args, monitor):
                                 folder/'scores.jsonl', checkpoint=True, block=study.block,
                                 sim_path=folder/'sim.jsonl')
                             save(folder/'harness-intervention.json', intervention)
+                            study.harness_learning.append(
+                                'intervention',
+                                event_id=(f"intervention:{intervention.get('request_id', 'none')}"
+                                          f":{intervention.get('status', 'unknown')}:{study.block}"),
+                                status=intervention.get('status', 'unknown'),
+                                model=intervention.get('model'),
+                                request_id=intervention.get('request_id'),
+                                patch_id=intervention.get('patch_id'),
+                                rollback=('pending' if intervention.get('status') == 'promoted'
+                                          else 'not_applicable'),
+                                restart_required=bool(intervention.get('restart_required')),
+                            )
                             if intervention.get('restart_required'):
                                 report('Harness changed; checkpointed. Resume to load the new code.')
                                 (folder/'HARNESS_RESTART').write_text(json.dumps(intervention))
