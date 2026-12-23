@@ -6,6 +6,49 @@
 
 [Local EPUB lexicons, privacy controls and Parquet lookup](LEXICON.md)
 
+## Swappable harness runtime
+
+The lightweight runtime keeps model and tool integrations behind plugins. A
+plugin is addressed as `module:function`, which also makes it straightforward
+to load from a future YAML manifest:
+
+```python
+from harness import Context, run_agent
+
+ctx = Context()
+ctx.plugin("plugins:ollama_plugin", {"model": "qwen3:14b"})
+ctx.plugin("plugins:bash_tool_plugin")
+ctx.plugin("plugins:logger_plugin")
+
+print(run_agent(ctx, "List the files in the current directory."))
+
+# Hot-swap without restarting the process. The previous plugin is disposed.
+ctx.plugin("plugins:ollama_plugin", {"model": "gemma4:e4b"})
+```
+
+`Context.plugin()` returns a lifecycle handle whose `dispose()` method can be
+used for an explicit swap. The runtime is intentionally independent of the
+long-running lexicon experiment, so it can first be tested with toy agents and
+then used as the integration layer for coder, reviewer, and harness agents.
+
+Responses can be checked by the BAML plugin before a caller accepts them:
+
+```python
+ctx.plugin("plugins:baml_plugin", {"contracts": {"answer": {
+    "type": "object", "additionalProperties": False,
+    "required": ["answer"], "properties": {"answer": {"type": "string"}}
+}}})
+run_agent(ctx, "Return JSON", contract="answer")
+```
+
+The Ollama plugin may pass the same schema to the provider for constrained
+generation, but the BAML plugin validates the returned text locally as the
+final safety gate. The harness repair agent now uses this path for its edit
+contract.
+
+The checked-in `harness.manifest.json` is the equivalent configuration form;
+use `Context().load_manifest("harness.manifest.json")` to load it.
+
 ## Local experiment monitor
 
 [Run a trial and follow its logs](experiments/README.md) from the project root.

@@ -1,0 +1,80 @@
+"""Built-in plugins for the lightweight harness API."""
+from __future__ import annotations
+import logging
+import subprocess
+from typing import Any
+from baml_contracts import parse_json_response
+
+
+class OllamaPlugin:
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+        self.model = options.get("model", "qwen2.5-coder:7b")
+        self.limit = int(options.get("limit", 560))
+        self.temperature = float(options.get("temperature", 0.2))
+
+    def generate(self, prompt: str, **kwargs: Any) -> tuple[str, dict[str, Any]]:
+        from sim_trial import generate
+        return generate(self.model, prompt, kwargs.pop("seed", 0),
+                        kwargs.pop("temperature", self.temperature),
+                        limit=kwargs.pop("limit", self.limit), **kwargs)
+
+    def dispose(self) -> None:
+        self.context = None
+
+
+class BashToolPlugin:
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.timeout = float(options.get("timeout", 30))
+
+    def run(self, command: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if not isinstance(command, str) or not command.strip():
+            raise ValueError("command must be non-empty")
+        return subprocess.run(command, shell=True, capture_output=True, text=True,
+                              timeout=kwargs.get("timeout", self.timeout), check=False)
+
+    def dispose(self) -> None:
+        pass
+
+
+class LoggerPlugin:
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.logger = logging.getLogger(options.get("name", "harness"))
+        self.logger.setLevel(getattr(logging, str(options.get("level", "INFO")).upper()))
+
+    def log(self, message: str, level: int = logging.INFO) -> None:
+        self.logger.log(level, message)
+
+    def dispose(self) -> None:
+        pass
+
+
+class BamlPlugin:
+    """Provider-independent response contract validator."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.contracts = dict(options.get("contracts", {}))
+
+    def validate(self, response: str, contract: str | dict[str, Any]) -> dict[str, Any]:
+        schema = self.contracts.get(contract, contract) if isinstance(contract, str) else contract
+        if not isinstance(schema, dict):
+            raise ValueError(f"unknown BAML contract: {contract}")
+        return parse_json_response(response, schema)
+
+    def dispose(self) -> None:
+        self.contracts.clear()
+
+
+def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
+    return OllamaPlugin(context, options)
+
+
+def bash_tool_plugin(context: Any, options: dict[str, Any]) -> BashToolPlugin:
+    return BashToolPlugin(context, options)
+
+
+def logger_plugin(context: Any, options: dict[str, Any]) -> LoggerPlugin:
+    return LoggerPlugin(context, options)
+
+
+def baml_plugin(context: Any, options: dict[str, Any]) -> BamlPlugin:
+    return BamlPlugin(context, options)

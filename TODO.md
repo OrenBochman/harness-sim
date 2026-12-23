@@ -1,5 +1,36 @@
 # Harness SIM priorities
 
+## Runtime migration — active work
+
+- [x] **Create the plugin runtime foundation.** `Context`, lifecycle handles,
+  string-based loading, hot-swap, `run_agent`, and manifest loading.
+- [x] **Migrate BAML contracts.** Validate structured responses locally after
+  provider generation; begin with harness edit proposals.
+- [x] **Centralize agent runtime construction.** Reuse `Context.for_agent()` so
+  roles do not rebuild provider and contract setup independently.
+- [ ] **Freeze compatibility tests.** Preserve the existing CLI, JSONL ledgers,
+  replay behavior, and one synthetic end-to-end run during migration.
+- [ ] **Migrate structured contracts.** Add planner, test-spec, reviewer,
+  fishbone-update, and SIM-request contracts.
+- [ ] **Migrate deterministic tools.** Wrap Bash, preflight, tests, DOM/CSS
+  probes, SIM search, fishbones, and skill retrieval as allowlisted plugins.
+- [ ] **Migrate roles.** Split planner, coder, tester, reviewer, and harness
+  repair into role plugins with separate contracts, budgets, and tool lists.
+- [ ] **Migrate repair safety.** Put test-first repair, isolated branches,
+  canary reruns, promotion, rollback, and retry episodes behind one interface.
+- [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
+  mutations, and future RL policies the same action/state interface.
+- [ ] **Migrate orchestration.** Reduce `solve_mode.py` and `meta_trial.py` to
+  episode coordination, checkpointing, and event recording.
+- [ ] **Migrate observability.** Make the dashboard consume typed runtime events
+  with freshness, producer, numerator, denominator, and source links.
+- [ ] **Postpone until the runtime is stable.** PettingZoo, deep RL, token DDPP,
+  Terminal-Bench, external-provider adapters, authoring UI, and EPUB internals.
+
+Migration rule: preserve the existing CLI and ledgers at every stage; move one
+boundary at a time and require replay plus synthetic tests before changing the
+long-running experiment.
+
 - [ ] refactor to use petting zoo AECEnv for the multi-agent environment.
 
 - [ ] I think we must make the project much more agent friendly 

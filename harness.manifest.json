@@ -1,0 +1,28 @@
+{
+  "plugins": [
+    {
+      "name": "ollama_plugin",
+      "path": "plugins:ollama_plugin",
+      "options": {"model": "qwen2.5-coder:7b", "limit": 900}
+    },
+    {
+      "name": "baml_plugin",
+      "path": "plugins:baml_plugin",
+      "options": {
+        "contracts": {
+          "edit": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "old", "new", "reason"],
+            "properties": {
+              "file": {"type": "string", "minLength": 1, "maxLength": 160},
+              "old": {"type": "string", "minLength": 1, "maxLength": 12000},
+              "new": {"type": "string", "minLength": 1, "maxLength": 12000},
+              "reason": {"type": "string", "minLength": 1, "maxLength": 500}
+            }
+          }
+        }
+      }
+    }
+  ]
+}

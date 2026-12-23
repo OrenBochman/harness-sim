@@ -158,6 +158,10 @@ Expected statuses include:
 
 ## 9. Validate the reversible patch agent
 
+Harness models return a BAML-style edit object (`file`, `old`, `new`, `reason`).
+The harness creates the unified diff deterministically; models are not asked to
+write diff headers.
+
 Run only its synthetic tests:
 
 ```bash
@@ -196,6 +200,18 @@ python harness_replay.py extract \
   --scores experiments/runs/meta-latest/scores.jsonl \
   --output .harness/historical_requests.jsonl
 ```
+
+This queue contains only explicit harness requests. Parser recommendations are
+kept separate:
+
+```bash
+python harness_replay.py extract-coder \
+  --scores experiments/runs/meta-latest/scores.jsonl \
+  --output .harness/historical_coder_triage.jsonl
+```
+
+Do not feed `historical_coder_triage.jsonl` to harness patch replay. It is a
+coder/parser-fix queue for planning, probes, and parser edits.
 
 Generate and test candidates without modifying the live checkout:
 

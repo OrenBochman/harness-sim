@@ -4,7 +4,8 @@ import unittest
 from urllib.error import HTTPError
 from pathlib import Path
 
-from harness_agent import HarnessImprovementLoop, HarnessPatchAgent, PatchProposal, collect_requests
+from harness_agent import (HarnessImprovementLoop, HarnessPatchAgent, PatchProposal,
+                           collect_coder_reviews, collect_requests)
 from harness_agent import HARNESS_MODELS
 
 
@@ -18,13 +19,41 @@ class HarnessAgentTest(unittest.TestCase):
             path = Path(tmp) / "scores.jsonl"
             rows = [
                 {"id": 1, "book": 2, "model": "toy", "harness_requests": [{"text": "please add a structural probe"}]},
-                {"id": 2, "book": 2, "model": "toy", "review": {"harness": "Please add a structural probe"},
-                 "harness": {"problem": "Exact 0/1", "action": "keep"}},
+                {"id": 2, "book": 2, "model": "toy", "harness": {"request": "Please add a structural probe"},
+                 "review": {"complaint": "coder-only complaint"}},
             ]
             path.write_text("\n".join(json.dumps(row) for row in rows))
             found = collect_requests(path)
             self.assertEqual(len(found), 1)
             self.assertEqual(found[0].count, 2)
+
+    def test_coder_review_is_separate_from_harness_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scores.jsonl"
+            path.write_text(json.dumps({"id": 1, "review": {
+                "complaint": "The CSS selector is too narrow; broaden the parser selector."
+            }}))
+            self.assertEqual(collect_requests(path), [])
+            reviews = collect_coder_reviews(path)
+            self.assertEqual(reviews[0].kind, "coder_review")
+
+    def test_harness_report_is_not_a_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scores.jsonl"
+            path.write_text(json.dumps({"id": 1, "review": {
+                "harness": "Book 7. Hypothesis: definition boundary. Exact 8506/8695"
+            }}))
+            self.assertEqual(collect_requests(path), [])
+
+    def test_actionable_harness_review_is_retained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scores.jsonl"
+            path.write_text(json.dumps({"id": 1, "review": {
+                "harness": "The harness should add a retry for truncated output."
+            }}))
+            found = collect_requests(path)
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0].kind, "harness_request")
 
     def test_patch_is_reversible_and_scope_limited(self):
         with tempfile.TemporaryDirectory() as tmp:
