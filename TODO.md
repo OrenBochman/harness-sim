@@ -170,4 +170,10 @@ long-running experiment.
 - [ ] Build the authoring card UI with reorder, grouped alternatives, preferred choice, zoom, zen mode, steering events and version history. Trial on a small narrative before a larger Diogones or comics project.
 - [ ] I recall that the sim paper used only 10 sim messages per task and I think the gave them fairly basic coding tasks from a data set. Our approch faces scaling problems I did not expect but also exceed the original in many ways. We should consider such problems for testing RL and MARL quickly.
 
+
+## Data science ideas
+
+- use Permutation Feature Importance (PFI) via the TreeSweeper pacage to identify influential features in model predictions and guide feature selection or debugging in linear function approximators and fishbone diagrams models.
+- explore SHAP (SHapley Additive exPlanations) values for more granular attribution of feature contributions, especially in complex or ensemble models.
+- are the branches of a fishbone diagram independent or do they have a hidden interaction?
     
