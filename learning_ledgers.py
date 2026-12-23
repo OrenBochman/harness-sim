@@ -10,6 +10,19 @@ from typing import Any
 ROLES = frozenset(("coder", "harness"))
 
 
+def cohort_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return bounded aggregate metrics for a before/after cohort."""
+    rewards = [float(row["reward"]) for row in rows if row.get("reward") is not None]
+    costs = [float(row["cost"]) for row in rows if row.get("cost") is not None]
+    return {
+        "n": len(rows),
+        "mean_reward": round(sum(rewards) / len(rewards), 8) if rewards else None,
+        "pass_rate": round(sum(row.get("status") in {"accepted", "promoted"}
+                               for row in rows) / len(rows), 8) if rows else None,
+        "cost": round(sum(costs), 8) if costs else None,
+    }
+
+
 class LearningLedger:
     """Append-only, idempotent records for one learning role."""
 

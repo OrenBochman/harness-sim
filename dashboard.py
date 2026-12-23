@@ -95,6 +95,31 @@ def runtime_events(folder, limit=200):
     return rows
 
 
+def intervention_records(folder, limit=100):
+    """Expose bounded, measurable harness interventions to the dashboard."""
+    records, followups = {}, {}
+    for row in limited_records(folder/'harness-learning.jsonl', limit):
+        if row.get('role') != 'harness':
+            continue
+        if row.get('event') == 'intervention':
+            records[row.get('event_id')] = row
+        elif row.get('event') == 'intervention_followup':
+            followups[row.get('intervention_id')] = row
+    rows = []
+    for event_id, row in records.items():
+        merged = dict(row)
+        followup = followups.get(event_id, {})
+        for key in ('after_cohort', 'parser_gain', 'diagnostic_gain',
+                    'regression_risk', 'rollback'):
+            if key in followup:
+                merged[key] = followup[key]
+        rows.append({key: merged.get(key) for key in (
+            'timestamp', 'event_id', 'status', 'request_id', 'patch_id', 'model',
+            'cost', 'before_cohort', 'after_cohort', 'parser_gain',
+            'diagnostic_gain', 'regression_risk', 'rollback', 'restart_required')})
+    return rows
+
+
 def dashboard_row(row):
     """Keep the monitor payload small without changing the on-disk ledger.
 
@@ -268,7 +293,8 @@ def analytics(folder, progress, number=None):
 def snapshot_signature(folder):
     """Files which can affect the JSON returned to a browser poll."""
     paths = [folder/'run.json', folder/'scores.jsonl', folder/'progress.json',
-             folder/'issues'/'index.json', folder/'run.log', folder/'runtime-events.jsonl', ROOT/'.meta.lock']
+             folder/'issues'/'index.json', folder/'run.log', folder/'runtime-events.jsonl',
+             folder/'harness-learning.jsonl', ROOT/'.meta.lock']
     mutation = ROOT/'mutations'/'latest'
     if mutation.is_symlink() or mutation.is_dir():
         paths.extend((mutation/'snapshot.json', mutation/'testgen.jsonl'))
@@ -386,7 +412,9 @@ def snapshot(name='', number='', value=''):
     if meta.get('meta'):
         extra['mutations'] = mutation_snapshot(folder)
     events = runtime_events(folder)
-    result = dict(analytics=extra, runtimeEvents=events, progress=progress,
+    interventions = intervention_records(folder)
+    result = dict(analytics=extra, runtimeEvents=events, interventions=interventions,
+                  progress=progress,
                   runs=[d.name for d in folders], name=folder.name, status=status, total=total,
                   meta=meta, rows=rows, current=current, notes=notes,
                   log=tail(folder/'run.log',8))

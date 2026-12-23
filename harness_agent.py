@@ -443,7 +443,7 @@ class HarnessImprovementLoop:
     def run(self, scores_path: str | Path, *, checkpoint: bool = False,
             block: int = 0, sim_path: str | Path | None = None) -> dict[str, Any]:
         if not checkpoint:
-            return {"status": "waiting", "restart_required": False}
+            return {"status": "waiting", "restart_required": False, "seconds": 0.0}
         requests = sorted(collect_requests(scores_path), key=lambda r: (-r.count, str(r.source_attempt)))
         request = next((r for r in requests
                         if r.count >= self.threshold
@@ -451,9 +451,10 @@ class HarnessImprovementLoop:
                         and self.retry_count.get(r.request_id, 0) < self.max_retries
                         and block >= self.retry_after.get(r.request_id, 0)), None)
         if request is None:
-            return {"status": "no_action", "restart_required": False}
+            return {"status": "no_action", "restart_required": False, "seconds": 0.0}
         if not self.model:
-            return {"status": "pending_model", "request_id": request.request_id, "restart_required": False}
+            return {"status": "pending_model", "request_id": request.request_id,
+                    "restart_required": False, "seconds": 0.0}
         started = monotonic()
         model = self.hopper.choose(self.models, current=self.current_model)
         self.current_model = model
@@ -473,7 +474,8 @@ class HarnessImprovementLoop:
             self.report(f"Harness model {model} failed ({reason}); retrying next block")
             status = "retry_scheduled" if self.retry_count[request.request_id] < self.max_retries else "exhausted"
             return {"status": status, "request_id": request.request_id,
-                    "reason": reason, "retry_block": block + 1, "restart_required": False}
+                    "reason": reason, "retry_block": block + 1, "restart_required": False,
+                    "seconds": round(monotonic() - started, 4)}
         if not patch:
             self.hopper.observe(model, False, monotonic() - started)
             self.retry_count[request.request_id] += 1
@@ -483,7 +485,8 @@ class HarnessImprovementLoop:
             self.report(f"Harness repair deferred for {request.request_id} via {model}; retrying next block")
             status = "retry_scheduled" if self.retry_count[request.request_id] < self.max_retries else "exhausted"
             return {"status": status, "request_id": request.request_id,
-                    "reason": reason, "retry_block": block + 1, "restart_required": False}
+                    "reason": reason, "retry_block": block + 1, "restart_required": False,
+                    "seconds": round(monotonic() - started, 4)}
         proposal = PatchProposal(request.request_id, patch)
         try:
             path = self.repair_safety.promote(request.request_id, proposal)
@@ -497,13 +500,14 @@ class HarnessImprovementLoop:
             self.report(f"Harness repair deferred for {request.request_id} via {model}; retrying next block")
             status = "retry_scheduled" if self.retry_count[request.request_id] < self.max_retries else "exhausted"
             return {"status": status, "request_id": request.request_id,
-                    "reason": reason, "retry_block": block + 1, "restart_required": False}
+                    "reason": reason, "retry_block": block + 1, "restart_required": False,
+                    "seconds": round(monotonic() - started, 4)}
         self.hopper.observe(model, True, monotonic() - started)
         self.handled.add(request.request_id)
         self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; resume required")
         return {"status": "promoted", "request_id": request.request_id,
                 "patch_id": proposal.patch_id, "patch": str(path), "model": model,
-                "restart_required": True}
+                "restart_required": True, "seconds": round(monotonic() - started, 4)}
 
 
 def main() -> int:

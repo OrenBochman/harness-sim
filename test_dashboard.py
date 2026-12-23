@@ -89,3 +89,30 @@ class TestAdaptiveDashboard(unittest.TestCase):
         self.assertEqual(event['numerator'], 12)
         self.assertEqual(event['denominator'], 7)
         self.assertEqual(event['source'], 4)
+
+    def test_harness_interventions_expose_measurement_fields(self):
+        (self.run/'harness-learning.jsonl').write_text(json.dumps({
+            'role': 'harness', 'event': 'intervention', 'event_id': 'i:1',
+            'status': 'promoted', 'cost': 1.2, 'parser_gain': .04,
+            'diagnostic_gain': .2, 'regression_risk': .1,
+            'rollback': 'pending', 'before_cohort': {'n': 3},
+            'after_cohort': {'n': 2},
+        })+'\n')
+        item = dashboard.snapshot()['interventions'][0]
+        self.assertEqual(item['status'], 'promoted')
+        self.assertEqual(item['before_cohort']['n'], 3)
+        self.assertEqual(item['parser_gain'], .04)
+
+    def test_intervention_followup_closes_measurement(self):
+        (self.run/'harness-learning.jsonl').write_text(
+            json.dumps({'role': 'harness', 'event': 'intervention',
+                        'event_id': 'i:2', 'status': 'promoted',
+                        'before_cohort': {'n': 3}})+'\n'+
+            json.dumps({'role': 'harness', 'event': 'intervention_followup',
+                        'event_id': 'f:2', 'intervention_id': 'i:2',
+                        'after_cohort': {'n': 4}, 'parser_gain': .08,
+                        'rollback': 'retained'})+'\n')
+        item = dashboard.snapshot()['interventions'][0]
+        self.assertEqual(item['after_cohort']['n'], 4)
+        self.assertEqual(item['status'], 'promoted')
+        self.assertEqual(item['rollback'], 'retained')

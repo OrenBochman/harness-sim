@@ -20,7 +20,7 @@ from meta_memory import Memory, read, records, request_from, signature
 import sim_trial as sim
 from sim_trial import trial
 from trial_control import Controller
-from learning_ledgers import LearningLedger
+from learning_ledgers import LearningLedger, cohort_summary
 
 METHODS = ('best', 'weighted', 'bm25', 'agent', 'none')
 
@@ -245,6 +245,31 @@ class Study:
             return
         self.memory.observe(r)
         self.memory.add(self.folder,r,r['layout'],read(self.folder/f'book-{n}.txt'))
+
+    def close_intervention_measurements(self):
+        """Close promoted interventions once resumed coder evidence exists."""
+        current = cohort_summary(self.coder_learning.rows())
+        for intervention in self.harness_learning.rows():
+            if (intervention.get('event') != 'intervention'
+                    or intervention.get('status') != 'promoted'
+                    or intervention.get('after_cohort') is not None):
+                continue
+            before = intervention.get('before_cohort') or {}
+            if current['n'] <= before.get('n', 0):
+                continue
+            before_reward = before.get('mean_reward')
+            after_reward = current.get('mean_reward')
+            gain = (round(after_reward - before_reward, 8)
+                    if before_reward is not None and after_reward is not None else None)
+            self.harness_learning.append(
+                'intervention_followup',
+                event_id=f"followup:{intervention['event_id']}:{current['n']}",
+                status='measured', request_id=intervention.get('request_id'),
+                patch_id=intervention.get('patch_id'),
+                intervention_id=intervention['event_id'], after_cohort=current,
+                parser_gain=gain, diagnostic_gain=None, regression_risk=None,
+                rollback='retained',
+            )
 
     def summary(self):
         from focused_patch import capabilities
@@ -622,6 +647,7 @@ def run(args, monitor):
                                 break
                         else:
                             study.attempt(log,events)
+                        study.close_intervention_measurements()
                         if harness_loop and study.last and study.last.get('end_block'):
                             intervention = harness_loop.run(
                                 folder/'scores.jsonl', checkpoint=True, block=study.block,
@@ -635,6 +661,14 @@ def run(args, monitor):
                                 model=intervention.get('model'),
                                 request_id=intervention.get('request_id'),
                                 patch_id=intervention.get('patch_id'),
+                                intervention_id=(f"intervention:{intervention.get('request_id', 'none')}"
+                                                  f":{intervention.get('status', 'unknown')}:{study.block}"),
+                                cost=intervention.get('seconds'),
+                                before_cohort=cohort_summary(study.coder_learning.rows()),
+                                after_cohort=None,
+                                parser_gain=None,
+                                diagnostic_gain=None,
+                                regression_risk=None,
                                 rollback=('pending' if intervention.get('status') == 'promoted'
                                           else 'not_applicable'),
                                 restart_required=bool(intervention.get('restart_required')),

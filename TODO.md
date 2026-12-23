@@ -85,8 +85,11 @@ produce a reliable parser win; historical notes remain below unchanged.
   `coder-learning.jsonl`; harness interventions append to
   `harness-learning.jsonl`, with idempotent event IDs and explicit
   promotion/rollback status.
-- [ ] Measure interventions with before/after cohorts, cost, parser gain,
+- [x] Measure interventions with before/after cohorts, cost, parser gain,
   diagnostic gain, regression risk, and rollback; expose these in the dashboard.
+  Harness intervention records now carry the measurement schema and bounded
+  dashboard summaries; post-intervention cohorts remain explicit until a
+  resumed run supplies them.
 - [ ] Make SIM lineage actionable from author through retrieval, prompt,
   adopted edit, test, and later gain; run a matched withholding trial.
 - [ ] Improve and calibrate value-function features and targets on held-out
