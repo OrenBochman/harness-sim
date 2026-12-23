@@ -33,10 +33,10 @@
 - [x] **Migrate repair safety.** Typed `RepairEpisode` lifecycle added for
   test-first repair, validation, canary, promotion, rollback, and retry; wire
   existing patch-agent execution is now routed through `RepairSafetyPlugin`.
-- [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
-  mutations, and future RL policies the same action/state interface. Focused
-  mode now routes the graceful hopper through `PolicyPlugin`, which records
-  structured policy decisions.
+- [x] **Migrate policies.** `PolicyState`, `PolicyAction`, and `PolicyOutcome`
+  provide a replayable action/state boundary. `PolicyPlugin` adapts the
+  graceful hopper to it while preserving the existing choose/observe API and
+  recording policy version, state, action, probability placeholder, and outcome.
 - [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
   CodeGemma model so handoff/resume does not incur a slow model switch.
 - [ ] **Migrate orchestration.** Reduce `solve_mode.py` and `meta_trial.py` to
@@ -84,7 +84,7 @@ long-running experiment.
   -  [ ] suggest possible resolutions or refactorings
   -  [ ] request refactor of specific code segments/lines using comments with steering
     -  [ ] e.g. add feedback with waterfall from fuzz testing to identify where the best intervention points are given current progress
-    -  [ ] suggest improving one or two specificly related code segments possibly in two functions.
+    -  [ ] suggest improving one or two specifically related code segments possibly in two functions.
 
 - [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
   -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 

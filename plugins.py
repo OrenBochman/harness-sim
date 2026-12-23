@@ -326,18 +326,43 @@ class PolicyPlugin:
         self.last_decision = None
 
     def choose(self, candidates, forecast=None, current=None):
+        from harness.policy import PolicyState
+        state = PolicyState(tuple(candidates), current=current,
+                            forecast=forecast is not None).record()
         chosen = self.policy.choose(candidates, forecast, current)
         self.last_decision = {
             'policy': self.policy_name,
+            'policy_version': '1',
+            'state': state,
             'candidates': list(candidates),
             'current': current,
             'chosen': chosen,
             'forecasted': forecast is not None,
+            'probability': None,
         }
         return chosen
 
+    def act(self, state):
+        """Common policy boundary: state in, typed action record out."""
+        from harness.policy import PolicyState, PolicyAction
+        if isinstance(state, PolicyState):
+            state = state.record()
+        if not isinstance(state, dict):
+            raise ValueError('policy state must be a mapping')
+        candidates = tuple(state.get('available', ()))
+        chosen = self.choose(candidates, None, state.get('current'))
+        action = PolicyAction(chosen, self.policy_name, state=state)
+        self.last_decision.update(action=action.action, state=state,
+                                  action_record=action.record())
+        return action.record()
+
     def observe(self, model, win, seconds, switched=False):
-        return self.policy.observe(model, win, seconds, switched)
+        from harness.policy import PolicyOutcome
+        outcome = PolicyOutcome(model, bool(win), float(seconds or 0), bool(switched))
+        result = self.policy.observe(model, win, seconds, switched)
+        if self.last_decision is not None:
+            self.last_decision['outcome'] = outcome.record()
+        return result
 
     def decision(self):
         return dict(self.last_decision) if self.last_decision else None

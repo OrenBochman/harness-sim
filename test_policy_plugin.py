@@ -1,6 +1,7 @@
 import unittest
 
 from harness import Context
+from harness.policy import PolicyState
 
 
 class PolicyPluginTests(unittest.TestCase):
@@ -13,4 +14,19 @@ class PolicyPluginTests(unittest.TestCase):
         self.assertEqual(policy.policy.tries['fast'], 1)
         self.assertEqual(policy.decision()['chosen'], 'fast')
         self.assertEqual(policy.decision()['policy'], 'graceful_hopper')
+
+    def test_shared_state_action_outcome_interface_is_replayable(self):
+        ctx = Context()
+        ctx.plugin('plugins:policy_plugin', {'models': ('fast', 'slow'), 'seed': 2})
+        policy = ctx.get('policy_plugin')
+        action = policy.act(PolicyState(('fast', 'slow'), current='fast', parent=7,
+                                        context={'stage': 'plan'}))
+        self.assertIn(action['action'], ('fast', 'slow'))
+        self.assertEqual(action['state']['parent'], 7)
+        policy.observe(action['action'], True, .2, switched=False)
+        decision = policy.decision()
+        self.assertEqual(decision['policy_version'], '1')
+        self.assertTrue(decision['outcome']['success'])
+        self.assertEqual(decision['outcome']['action'], action['action'])
+        ctx.close()
         ctx.close()
