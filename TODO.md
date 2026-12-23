@@ -40,7 +40,24 @@ Migration rule: preserve the existing CLI and ledgers at every stage; move one
 boundary at a time and require replay plus synthetic tests before changing the
 long-running experiment.
 
-- [ ] refactor to use petting zoo AECEnv for the multi-agent environment.
+- [ ] BAML failure recovery --> actions to use when BAML contract is broken by LLM
+  -   [ ] recover using a default value is possible
+  -   [ ] retry with exponential backoff with a prompt addition to enforce strict adherence to the broken contract, 
+  -   [ ] retry adding a penalty -- materilize to the llm the tokens & cpu budget remaining per retry.
+  -   [ ] TODO: add action ideas here
+
+- [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
+  -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 
+  -  [ ] This is tabular and so could benefit from linear function approximation to support generalization across tasks and resources.
+  -  [ ] Resources can be skill, last sim, error message, probe response. 
+  -  [ ] Task similarity should be considered when generalizing across tasks and resources.
+  -  [ ] There is a cost for input but it should be a soft constraint so long as we have enough output token for the agent.
+  -  [ ] We should have a variables for remaining context and check it against the expected token needed to complete.
+  -  [ ] TODO: I made this up so let me know if there is prior art that I should be aware of.
+
+- [ ] refactor env
+    [ ] prepare the epubs as reusable environments idealy as a petting zoo AECEnv so we can easily integrate them into the multi-agent setup. also to avoid most of the setp costs
+    [ ] to use petting zoo AECEnv for the multi-agent environment.
 
 - [ ] I think we must make the project much more agent friendly 
     1. [ ] change the architecture so as to reduce token consumption. 
