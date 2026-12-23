@@ -23,6 +23,8 @@
   canary reruns, promotion, rollback, and retry episodes behind one interface.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
   mutations, and future RL policies the same action/state interface.
+- [ ] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
+  CodeGemma model so handoff/resume does not incur a slow model switch.
 - [ ] **Migrate orchestration.** Reduce `solve_mode.py` and `meta_trial.py` to
   episode coordination, checkpointing, and event recording.
 - [ ] **Migrate observability.** Make the dashboard consume typed runtime events

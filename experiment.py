@@ -139,6 +139,9 @@ def main():
     meta.add_argument('--refactor-14', action='store_true',
                       help='Prioritize a bounded functional conversion of solved Book 14')
     meta.add_argument('--handoff', action='store_true',help='Ask the active study to pause, then resume')
+    meta.add_argument('--handoff-model',
+                      choices=('qwen2.5-coder:1.5b','qwen2.5-coder:7b','qwen3.5:4b','codegemma:2b'),
+                      help='Fast local model pool for this handoff; overrides resumed study models')
     meta.add_argument('--resume', action='store_true')
     meta.add_argument('--no-web', action='store_true')
     for cmd in (run, watch, meta):

@@ -491,6 +491,9 @@ def run(args, monitor):
             config.update(learn=True,functions=True,mode='adaptive edits')
         if getattr(args,'embed_model',None):
             config['embedding'] = args.embed_model
+        if getattr(args,'handoff_model',None):
+            config['models'] = (args.handoff_model,)
+            config['handoff_model'] = args.handoff_model
         if getattr(args,'hopper',False):
             config['hopper'] = True
         if getattr(args,'thinking_model',None):
