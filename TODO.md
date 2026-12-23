@@ -69,9 +69,11 @@ produce a reliable parser win; historical notes remain below unchanged.
 
 - [x] Duplicate-AST circuit breaker: cache recent actions and ASTs, force a
   state-changing prompt after repeats, and cap uninformative turns.
-- [ ] Release gate: run the synthetic compatibility suite and one short
+- [x] Release gate: run the synthetic compatibility suite and one short
   real-book smoke run after every harness change; stale dashboards and exits are
-  blockers.
+  blockers. `release_gate.py` requires an explicit smoke command, checks its
+  exit status, and rejects missing, incomplete, interrupted, stopped, or still
+  warming dashboard artifacts.
 - [ ] Solve the current queue: focus the nearest verified candidate, then give
   bounded diagnostic slots to B1/B12, B15, and B22. Do not add strategy arms
   until a third book is solved and explained.
@@ -114,8 +116,7 @@ produce a reliable parser win; historical notes remain below unchanged.
 
 ## Historical backlog (preserved)
 
-- [ ] Duplicate AST (How to solve it)
-  -  [ ] each duplicate AST wates explorations steps.
+- [ ] Duplicate AST (How to solve it) each duplicate AST wastes explorations steps and it is very likely due to one of the technical issues outlined below.
   -  [ ] understand the problem via its own fishbone.
     - [ ] Adjust Inference & Sampling Parameters  
       - [ ] increase model repeat_penalty in API payload

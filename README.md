@@ -63,6 +63,19 @@ use `Context().load_manifest("harness.manifest.json")` to load it.
 tail -F experiments/runs/latest/run.log
 ```
 
+Before promoting a harness change, run the deterministic compatibility checks
+and provide an explicit short real-book smoke command. The command must write
+its run artifacts under the dashboard root and finish with a `complete` marker;
+the gate rejects nonzero exits, stopped/interrupted runs, and stale dashboards.
+
+```sh
+python3 release_gate.py \
+  --smoke-command './experiment run --book 5 --model qwen --attempts 1 --no-web'
+```
+
+Use `--dashboard-root` when the smoke run is isolated in a temporary or
+alternate runs directory.
+
 ## Hello, world!
 
 Can a single prompt edit that helped on one task travel to another task or model?

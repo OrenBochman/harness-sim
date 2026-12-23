@@ -10,7 +10,8 @@ import threading
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
-ROOT = Path(__file__).resolve().parent/'experiments'/'runs'
+ROOT = Path(os.environ.get('HARNESS_RUNS_ROOT',
+                          str(Path(__file__).resolve().parent/'experiments'/'runs')))
 HTML = Path(__file__).with_name('dashboard.html')
 _SNAPSHOT_CACHE = {}
 _SNAPSHOT_CACHE_LIMIT = 8
