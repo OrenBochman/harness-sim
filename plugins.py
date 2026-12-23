@@ -259,6 +259,25 @@ class CompactDomPlugin:
         return pair_candidate(report)
 
 
+class RepairSafetyPlugin:
+    """Own repair episode state; patch execution remains delegated safely."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+        self.episodes = {}
+
+    def begin(self, request_id: str):
+        from harness.repair import RepairEpisode
+        episode = RepairEpisode(request_id)
+        self.episodes[request_id] = episode
+        return episode
+
+    def get(self, request_id: str):
+        return self.episodes.get(request_id)
+
+    def dispose(self) -> None:
+        self.episodes.clear()
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -301,3 +320,7 @@ def skill_plugin(context: Any, options: dict[str, Any]) -> SkillPlugin:
 
 def compact_dom_plugin(context: Any, options: dict[str, Any]) -> CompactDomPlugin:
     return CompactDomPlugin()
+
+
+def repair_safety_plugin(context: Any, options: dict[str, Any]) -> RepairSafetyPlugin:
+    return RepairSafetyPlugin(context, options)

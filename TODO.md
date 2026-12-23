@@ -28,8 +28,9 @@
   `--runtime-config` per-experiment selection are now available before enabling
   live edits. Contract-failure attempts, token totals, and retry time are now
   recorded for policy cost accounting.
-- [ ] **Migrate repair safety.** Put test-first repair, isolated branches,
-  canary reruns, promotion, rollback, and retry episodes behind one interface.
+- [ ] **Migrate repair safety.** Typed `RepairEpisode` lifecycle added for
+  test-first repair, validation, canary, promotion, rollback, and retry; wire
+  existing patch-agent execution into the lifecycle next.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
   mutations, and future RL policies the same action/state interface.
 - [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
