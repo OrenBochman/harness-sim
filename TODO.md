@@ -32,7 +32,8 @@
   test-first repair, validation, canary, promotion, rollback, and retry; wire
   existing patch-agent execution is now routed through `RepairSafetyPlugin`.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
-  mutations, and future RL policies the same action/state interface.
+  mutations, and future RL policies the same action/state interface. Focused
+  mode now routes the graceful hopper through `PolicyPlugin`.
 - [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
   CodeGemma model so handoff/resume does not incur a slow model switch.
 - [ ] **Migrate orchestration.** Reduce `solve_mode.py` and `meta_trial.py` to
