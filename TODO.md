@@ -44,8 +44,8 @@
   CodeGemma model so handoff/resume does not incur a slow model switch.
 - [ ] **Migrate orchestration.** Reduce `solve_mode.py` and `meta_trial.py` to
   episode coordination, checkpointing, and event recording. Typed runtime
-  events now capture focused agent calls/results; orchestration extraction is
-  still pending.
+  events now capture focused agent calls/results and persist to
+  `runtime-events.jsonl`; orchestration extraction is still pending.
 - [ ] **Migrate observability.** Make the dashboard consume typed runtime events
   with freshness, producer, numerator, denominator, and source links.
 - [ ] **Postpone until the runtime is stable.** PettingZoo, deep RL, token DDPP,

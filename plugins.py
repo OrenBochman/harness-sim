@@ -349,11 +349,17 @@ class EventPlugin:
         self.context = context
         self.events = []
         self.sink = options.get('sink')
+        self.path = options.get('path')
+        self.stream = open(self.path, 'a', encoding='utf-8') if self.path else None
 
     def emit(self, kind: str, **payload: Any):
         from harness.events import RuntimeEvent
         event = RuntimeEvent(kind, payload).record()
         self.events.append(event)
+        if self.stream:
+            import json
+            self.stream.write(json.dumps(event, sort_keys=True, ensure_ascii=False) + '\n')
+            self.stream.flush()
         if callable(self.sink):
             self.sink(event)
         return event
@@ -364,6 +370,9 @@ class EventPlugin:
     def dispose(self) -> None:
         self.events.clear()
         self.sink = None
+        if self.stream:
+            self.stream.close()
+            self.stream = None
         self.context = None
 
 

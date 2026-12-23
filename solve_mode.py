@@ -169,7 +169,8 @@ class Solver:
         self.worker_failures=Counter()
         self.model_failures=Counter()
         self.tool_context.plugin('plugins:policy_plugin', {'models': s.models, 'seed': 17})
-        self.tool_context.plugin('plugins:event_plugin')
+        self.tool_context.plugin('plugins:event_plugin',
+                                 {'path': str(s.folder/'runtime-events.jsonl')})
         self.hopper = self.tool_context.get('policy_plugin')
         self.events = self.tool_context.get('event_plugin')
         self.calibration=warmup.Calibration(s.folder)
