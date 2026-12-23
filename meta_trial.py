@@ -160,7 +160,17 @@ class Study:
                             else self.best.get(r['book'], 0))
                 assign_credit(r, baseline)
             if not r.get('learning'):
-                self.controllers[r['model']].review(r)
+                # A fast handoff may intentionally narrow ``config['models']``
+                # for new attempts, while the ledger still contains scores
+                # from the previous pool. Reconstruct historical controllers
+                # lazily instead of treating that normal transition as a
+                # missing-book/model failure.
+                model = r.get('model')
+                if model not in self.controllers:
+                    self.controllers[model] = Controller(
+                        sim.POLICIES, 'one', 1024 if 'gemma' in model else 560,
+                        False, True)
+                self.controllers[model].review(r)
             self.commit(r)
         self.report(f'Historical credit {CREDIT_VERSION} · {self.rescored} earlier scores recalculated')
         if self.research:

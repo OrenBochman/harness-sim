@@ -169,6 +169,10 @@ class Solver:
         self.archive = skills.Archive()
         self.tool_context.plugin('plugins:evidence_plugin', {'archive': self.archive})
         self.evidence_tool = self.tool_context.get('evidence_plugin')
+        self.tool_context.plugin('plugins:fishbone_plugin')
+        self.tool_context.plugin('plugins:skill_plugin')
+        self.fishbone_tool = self.tool_context.get('fishbone_plugin')
+        self.skill_tool = self.tool_context.get('skill_plugin')
         self.value = focused_value.Shadow(s.folder)
         self.dom_seen=set()
         self.dom_reports={}
@@ -577,7 +581,7 @@ class Solver:
                     +boundary+'\nChecks '+str(baseline)[:245]+' '
                     'Coverage means expected page/headword pairs are absent. '
                     'Fishbone counts show retained gains / evaluated tries.\n'
-                    +compact_dom.brief(self.dom)+'\n'+fish.mermaid(chart,True)+'\nStructural evidence '+json.dumps(self.structure)[:780]
+                    +compact_dom.brief(self.dom)+'\n'+self.fishbone_tool.mermaid(chart,True)+'\nStructural evidence '+json.dumps(self.structure)[:780]
                     +'\nPrior conclusions '+str(self.reports[n][-2:])[-650:]
                     +'\nHarness evidence '+str([v['report'] for v in harness['nodes'].values()
                         if v.get('book')==n and v.get('closed')][-2:])[:500])
@@ -620,10 +624,10 @@ class Solver:
                 if arg=='full' or arg.startswith('full '):
                     page = arg[5:].strip()
                     offset = (max(1,int(page))-1)*1500 if page.isdecimal() else 0
-                    return fish.mermaid(chart)[offset:offset+1500]
-                return fish.mermaid(charts.get(arg,chart))
+                    return self.fishbone_tool.mermaid(chart)[offset:offset+1500]
+                return self.fishbone_tool.mermaid(charts.get(arg,chart))
             if name=='sample':
-                return skills.sample(chart,arg,rng)
+                return self.fishbone_tool.sample(chart,arg,rng)
             if name in ('add_bone','add_leaf'):
                 if not growth_allowed or pipeline['growth']=='added':
                     pipeline['deferred'] = arg
@@ -640,7 +644,7 @@ class Solver:
                     peer = self.best[int(arg)]
                     return summary(peer)+' '+read(s.folder/f"{peer['id']}.code.txt")[:1300]
                 return [v[-1] for k,v in self.reports.items() if k!=n and v][-3:]
-            return fish.mermaid(harness,True)
+            return self.fishbone_tool.mermaid(harness,True)
 
         code = ''
         pair = compact_dom.pair_candidate(self.dom)
@@ -672,7 +676,7 @@ class Solver:
             pairs=design.ops.fresh_pairs(fields,lab)
             if pairs:
                 pipeline['guides'].append('harness_solving')
-                rule=ask('mutation inventor',skills.GUIDES['harness_solving']+'\n'+design.ops.prompt(local,lab),schema(fields),128)
+                rule=ask('mutation inventor',self.skill_tool.get('harness_solving')+'\n'+design.ops.prompt(local,lab),schema(fields),128)
                 before=len(lab['trials'])
                 invention=dict(status='invalid',tested=0)
                 if design.ops.valid(rule) and set(rule)==set(fields):
@@ -731,7 +735,7 @@ class Solver:
                 if selector:
                     session.request('css',selector,tool)
                     pipeline['probe'] = selector
-            guides = '\n'.join(skills.GUIDES[k] for k in pipeline['guides'][:2])
+            guides = '\n'.join(self.skill_tool.get(k) for k in pipeline['guides'][:2])
             if self.stale[n]>=3:
                 guides+='\nFor a stalled investigation request skill harness_solving.'
             guides+=f'\nActive issue {symptom}, leaf {leaf}. Use sim_search with an empty argument for this issue.'
@@ -810,7 +814,7 @@ class Solver:
             role = 'deep coder' if deep else 'fast coder'
             handoff = ' '.join(self.reports[n][-1:])[-410:]
             prompt = (meta.trial.TASK.split('Return only a complete fenced')[0]+'\n'+context()[:2050]+
-                      '\n'+skills.GUIDES['beautifulsoup']+'\nPlan '+json.dumps(plan)[:800]+'\nActive '+claim+
+                      '\n'+self.skill_tool.get('beautifulsoup')+'\nPlan '+json.dumps(plan)[:800]+'\nActive '+claim+
                       '\nPrevious SIM '+handoff+'\nVerified contract. Implement extract only, never copy tests.\n'+
                       test_text+'\nIncumbent:\n'+old[:max(1100,3300-len(test_text))]+
                       '\nReturn bare Python functions only. No imports or fences. BeautifulSoup, Tag, re and bs4 already exist. Use BeautifulSoup CSS selectors. '
@@ -1135,7 +1139,7 @@ class Solver:
         if open_items and session.left>=20 and not replay and not mutation and not result['passed'] and pipeline['evaluated']:
             k = min(open_items,key=lambda k:harness['nodes'][k]['tries'])
             node = harness['nodes'][k]
-            reply = ask('harness',skills.GUIDES['harness_solving']+'\n'+fish.mermaid(harness,True)+'\nSupply the missing information for '
+            reply = ask('harness',self.skill_tool.get('harness_solving')+'\n'+self.fishbone_tool.mermaid(harness,True)+'\nSupply the missing information for '
                         +node['label']+'. CSS supports anonymous .cN aliases, siblings and positions. Try dom patterns. '
                         'Use reports for diagnostics, boundaries for endpoints. No raw class names, logs or tracebacks. '
                         'Choose unresolved if unavailable.',schema(dict(tool=TOOLS[1:]+['unresolved'],argument=None)),90)

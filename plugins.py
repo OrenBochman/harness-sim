@@ -1,6 +1,7 @@
 """Built-in plugins for the lightweight harness API."""
 from __future__ import annotations
 import logging
+from pathlib import Path
 import subprocess
 from typing import Any
 from baml_contracts import parse_json_response
@@ -129,6 +130,46 @@ class EvidencePlugin:
         self.context = None
 
 
+class FishbonePlugin:
+    """Bounded fishbone operations; callers provide the selected chart."""
+    def mermaid(self, chart, compact: bool = False):
+        import diagnosis
+        return diagnosis.mermaid(chart, compact)
+
+    def sample(self, chart, root, rng):
+        from skill_session import sample
+        return sample(chart, root, rng)
+
+    def add(self, chart, label, parent=None):
+        import diagnosis
+        return diagnosis.add(chart, label, parent)
+
+    def pick(self, chart, rng):
+        import diagnosis
+        return diagnosis.pick(chart, rng)
+
+
+class SkillPlugin:
+    """Read-only access to checked-in Markdown skills."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        root = Path(__file__).with_name("skills")
+        names = ('planning', 'sim-search', 'fishbone', 'test-query',
+                 'beautifulsoup', 'harness-solving')
+        self.guides = {}
+        for directory in names:
+            path = root / directory / 'SKILL.md'
+            if path.is_file():
+                name = directory.replace('-', '_')
+                body = path.read_text(encoding='utf-8').split('---', 2)
+                self.guides[name] = body[2].strip() if len(body) > 2 else path.read_text()
+
+    def get(self, name: str) -> str:
+        return self.guides.get(name, "Unknown skill")
+
+    def dispose(self) -> None:
+        self.guides.clear()
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -155,3 +196,11 @@ def structural_plugin(context: Any, options: dict[str, Any]) -> StructuralPlugin
 
 def evidence_plugin(context: Any, options: dict[str, Any]) -> EvidencePlugin:
     return EvidencePlugin(context, options)
+
+
+def fishbone_plugin(context: Any, options: dict[str, Any]) -> FishbonePlugin:
+    return FishbonePlugin()
+
+
+def skill_plugin(context: Any, options: dict[str, Any]) -> SkillPlugin:
+    return SkillPlugin(context, options)

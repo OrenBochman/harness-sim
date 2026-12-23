@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 import sys
+import traceback
 from threading import Thread
 import webbrowser
 
@@ -220,6 +221,12 @@ def main():
         except BlockingIOError:
             cli.error('A meta run is already active')
         except Exception as exc:
+            detail = traceback.format_exc()
+            traceback.print_exc(file=sys.stderr)
+            try:
+                (dashboard.ROOT/'meta-latest'/'error.traceback').write_text(detail)
+            except OSError:
+                pass
             print(f'Meta stopped ({type(exc).__name__}). Check book numbers, references, Ollama and free disk.',file=sys.stderr)
             return 1
     if args.action == 'run':
