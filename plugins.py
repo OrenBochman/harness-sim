@@ -24,6 +24,25 @@ class OllamaPlugin:
         self.context = None
 
 
+class AgentRolePlugin:
+    """Shared generation boundary for planner/coder/test/reviewer roles."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+        self.model = options["model"]
+        self.role = options.get("role", "agent")
+        self.limit = int(options.get("limit", 560))
+        self.temperature = float(options.get("temperature", .25))
+        self.think = options.get("think")
+
+    def generate(self, prompt: str, *, seed: int, schema=None):
+        from sim_trial import generate
+        return generate(self.model, prompt, seed, self.temperature, self.limit,
+                        schema=schema, think_override=self.think)
+
+    def dispose(self) -> None:
+        self.context = None
+
+
 class BashToolPlugin:
     def __init__(self, context: Any, options: dict[str, Any]):
         self.timeout = float(options.get("timeout", 30))
@@ -195,6 +214,10 @@ class CompactDomPlugin:
 
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
+
+
+def agent_role_plugin(context: Any, options: dict[str, Any]) -> AgentRolePlugin:
+    return AgentRolePlugin(context, options)
 
 
 def bash_tool_plugin(context: Any, options: dict[str, Any]) -> BashToolPlugin:

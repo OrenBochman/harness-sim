@@ -564,8 +564,11 @@ class Solver:
                      f'Current estimate {skills.units(prompt)} input units. Prior input tokens {usage["prompt_eval_count"]}. Be concise.\n')
             prompt = meter+prompt
             started=monotonic()
-            answer,u = sim.generate(call_model,prompt,150000+i*32+len(calls),temperature,limit,schema=form,
-                                    think_override=think)
+            self.tool_context.plugin('plugins:agent_role_plugin', {
+                'model': call_model, 'role': role, 'limit': limit,
+                'temperature': temperature, 'think': think}, name='active_agent_role')
+            role_tool = self.tool_context.get('active_agent_role')
+            answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
             add_usage(usage,u)
             calls.append(dict(role=role,model=call_model,thinking=think,preview=prompt[:480],preview_clipped=len(prompt)>480,
                               prompt_hash=fp.digest(prompt),schema_version=2,stop=u.get('done_reason'),limit=limit,tokens=u.get('eval_count',0),input_tokens=u.get('prompt_eval_count',0),

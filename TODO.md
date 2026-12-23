@@ -16,8 +16,9 @@
 - [ ] **Migrate deterministic tools.** Wrap Bash, preflight, structural,
   evidence, and compact-DOM adapters; focused-mode calls now use plugins.
   Remaining DOM/CSS probes must stay allowlisted.
-- [ ] **Migrate roles.** Split planner, coder, tester, reviewer, and harness
-  repair into role plugins with separate contracts, budgets, and tool lists.
+- [ ] **Migrate roles.** Shared `AgentRolePlugin` boundary is now used by
+  focused-mode calls; split planner, coder, tester, reviewer, and harness repair
+  into role plugins with separate contracts, budgets, and tool lists.
 - [ ] **Migrate repair safety.** Put test-first repair, isolated branches,
   canary reruns, promotion, rollback, and retry episodes behind one interface.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
