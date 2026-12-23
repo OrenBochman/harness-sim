@@ -39,10 +39,10 @@
   recording policy version, state, action, probability placeholder, and outcome.
 - [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
   CodeGemma model so handoff/resume does not incur a slow model switch.
-- [ ] **Migrate orchestration.** Reduce `solve_mode.py` and `meta_trial.py` to
-  episode coordination, checkpointing, and event recording. Typed runtime
-  events now capture focused agent calls/results and persist to
-  `runtime-events.jsonl`; orchestration extraction is still pending.
+- [x] **Migrate orchestration boundary.** `EpisodeCoordinator` now owns typed
+  event forwarding and atomic episode checkpoints; focused solver calls and
+  completed attempts use the plugin while preserving existing ledgers and
+  resume behavior. Larger solver decomposition remains a later refactor.
 - [x] **Migrate observability.** The dashboard consumes a bounded typed runtime
   event tail with freshness, producer, numerator, denominator, and clickable
   source-attempt links; the raw event ledger remains available in each run.

@@ -173,6 +173,9 @@ class Solver:
                                  {'path': str(s.folder/'runtime-events.jsonl')})
         self.hopper = self.tool_context.get('policy_plugin')
         self.events = self.tool_context.get('event_plugin')
+        self.tool_context.plugin('plugins:orchestration_plugin',
+                                 {'folder': str(s.folder), 'events': self.events})
+        self.orchestration = self.tool_context.get('orchestration_plugin')
         self.calibration=warmup.Calibration(s.folder)
         self.load_cost=Counter()
         self.working_cost=Counter()
@@ -586,13 +589,13 @@ class Solver:
                 'contract_backoff': self.runtime_config.get('recovery', {}).get('contract_backoff', .25),
                 'remaining_budget': session.left,
                 'allowed_tools': role_policy.tools}, name='active_agent_role')
-            self.events.emit('agent_call', role=role, model=call_model,
+            self.orchestration.event('agent_call', role=role, model=call_model,
                              structured=role_policy.structured,
                              allowed_tools=list(role_policy.tools), limit=role_policy.limit,
                              source_attempt=i)
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
-            self.events.emit('agent_result', role=role, model=call_model,
+            self.orchestration.event('agent_result', role=role, model=call_model,
                              tokens=u.get('eval_count', 0), input_tokens=u.get('prompt_eval_count', 0),
                              contract_failures=u.get('contract_failures', 0), source_attempt=i)
             add_usage(usage,u)
@@ -1233,6 +1236,8 @@ class Solver:
         if replay:
             self.queue.pop(0)
         self.publish(r,events,code)
+        self.orchestration.checkpoint(attempt=i, book=n, passed=bool(result['passed']),
+                                     exact_entries=result.get('exact_entries', 0))
         s.report(f'#{i} · {title} · {outcome} · retained +{gain} exact · {actual} input tokens · evidence {budget["spent"]}/{session.allowance} · {elapsed:.1f}s')
         return True
 

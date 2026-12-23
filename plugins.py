@@ -405,6 +405,24 @@ class EventPlugin:
         self.context = None
 
 
+class OrchestrationPlugin:
+    """Episode coordination without owning solver policy or model calls."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        from harness.orchestration import EpisodeCoordinator
+        self.context = context
+        self.coordinator = EpisodeCoordinator(options['folder'], options.get('events'))
+
+    def event(self, kind: str, **payload: Any):
+        return self.coordinator.event(kind, **payload)
+
+    def checkpoint(self, **state: Any):
+        return self.coordinator.checkpoint(**state)
+
+    def dispose(self) -> None:
+        self.coordinator = None
+        self.context = None
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -451,6 +469,10 @@ def compact_dom_plugin(context: Any, options: dict[str, Any]) -> CompactDomPlugi
 
 def repair_safety_plugin(context: Any, options: dict[str, Any]) -> RepairSafetyPlugin:
     return RepairSafetyPlugin(context, options)
+
+
+def orchestration_plugin(context: Any, options: dict[str, Any]) -> OrchestrationPlugin:
+    return OrchestrationPlugin(context, options)
 
 
 def policy_plugin(context: Any, options: dict[str, Any]) -> PolicyPlugin:
