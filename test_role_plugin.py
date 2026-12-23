@@ -16,6 +16,7 @@ class RolePluginTests(unittest.TestCase):
             "model": "fast", "role": "planner", "limit": 64, "think": True})
         role = ctx.get("agent_role_plugin")
         self.assertEqual(role.role, "planner")
+        self.assertEqual(role.allowed_tools, ())
         self.assertEqual(role.generate("ping", seed=1)[0], "fast:ping")
         ctx.close()
 

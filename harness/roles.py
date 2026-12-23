@@ -14,25 +14,27 @@ class RolePolicy:
     temperature: float
     thinking: bool
     structured: bool
+    tools: tuple[str, ...]
 
 
 ROLE_POLICIES = {
-    "planner": RolePolicy(180, .25, True, True),
-    "test": RolePolicy(300, .25, True, True),
-    "reviewer": RolePolicy(230, .25, True, True),
-    "harness": RolePolicy(90, .25, True, True),
-    "mutation inventor": RolePolicy(128, .25, True, True),
-    "runtime specialist": RolePolicy(64, .25, True, True),
-    "coder": RolePolicy(1100, .35, False, False),
-    "local coder": RolePolicy(640, .35, False, False),
+    "planner": RolePolicy(180, .25, True, True, ('sim_search', 'fishbone', 'test_query', 'dom', 'css', 'skill')),
+    "test": RolePolicy(300, .25, True, True, ('test_query', 'fishbone', 'skill')),
+    "reviewer": RolePolicy(230, .25, True, True, ('test_query', 'fishbone', 'sim_search', 'skill')),
+    "harness": RolePolicy(90, .25, True, True, ('sim_search', 'fishbone', 'reports', 'skill')),
+    "mutation inventor": RolePolicy(128, .25, True, True, ('fishbone', 'sim_search', 'skill')),
+    "runtime specialist": RolePolicy(64, .25, True, True, ('test_query', 'fishbone', 'skill')),
+    "coder": RolePolicy(1100, .35, False, False, ('tests', 'previous', 'reports', 'skill')),
+    "local coder": RolePolicy(640, .35, False, False, ('tests', 'previous', 'reports', 'skill')),
 }
 
 
 def policy_for(role: str, *, limit: int | None = None,
                temperature: float | None = None, thinking: bool | None = None,
                structured: bool | None = None) -> RolePolicy:
-    base = ROLE_POLICIES.get(role, RolePolicy(560, .25, False, False))
+    base = ROLE_POLICIES.get(role, RolePolicy(560, .25, False, False, ()))
     return RolePolicy(limit if limit is not None else base.limit,
                       temperature if temperature is not None else base.temperature,
                       thinking if thinking is not None else base.thinking,
-                      structured if structured is not None else base.structured)
+                      structured if structured is not None else base.structured,
+                      base.tools)

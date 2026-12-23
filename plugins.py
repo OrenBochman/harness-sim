@@ -34,6 +34,7 @@ class AgentRolePlugin:
         self.temperature = float(options.get("temperature", .25))
         self.think = options.get("think")
         self.validate = bool(options.get("validate", False))
+        self.allowed_tools = tuple(options.get("allowed_tools", ()))
 
     def generate(self, prompt: str, *, seed: int, schema=None):
         from sim_trial import generate

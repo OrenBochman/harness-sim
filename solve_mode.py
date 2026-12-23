@@ -570,11 +570,13 @@ class Solver:
             self.tool_context.plugin('plugins:agent_role_plugin', {
                 'model': call_model, 'role': role, 'limit': role_policy.limit,
                 'temperature': role_policy.temperature, 'think': role_policy.thinking,
-                'validate': role_policy.structured}, name='active_agent_role')
+                'validate': role_policy.structured,
+                'allowed_tools': role_policy.tools}, name='active_agent_role')
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
             add_usage(usage,u)
-            calls.append(dict(role=role,model=call_model,thinking=think,preview=prompt[:480],preview_clipped=len(prompt)>480,
+            calls.append(dict(role=role,model=call_model,thinking=think,allowed_tools=list(role_policy.tools),
+                              preview=prompt[:480],preview_clipped=len(prompt)>480,
                               prompt_hash=fp.digest(prompt),schema_version=2,stop=u.get('done_reason'),limit=limit,tokens=u.get('eval_count',0),input_tokens=u.get('prompt_eval_count',0),
                               estimated_input=skills.units(prompt),remaining=session.left))
             if s.config.get('hopper'):
