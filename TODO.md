@@ -28,7 +28,7 @@
   separate contracts, budgets, and tool lists. Reviewer now uses its named
   contract, planner uses a dynamic named contract factory, and tester uses a
   nested test-spec contract; tool allowlists are recorded on role calls.
-- [ ] **Externalize runtime policy values.** `harness.runtime.yaml` now holds
+- [x] **Externalize runtime policy values.** `harness.runtime.yaml` now holds
   role budgets/temperatures and BAML retry values; schema validation and
   `--runtime-config` per-experiment selection are now available before enabling
   live edits. Contract-failure attempts, token totals, and retry time are now
@@ -71,8 +71,8 @@ long-running experiment.
   -  [ ] TODO: I made this up so let me know if there is prior art that I should be aware of.
 
 - [ ] refactor env
-    [ ] prepare the epubs as reusable environments idealy as a petting zoo AECEnv so we can easily integrate them into the multi-agent setup. also to avoid most of the setp costs
-    [ ] to use petting zoo AECEnv for the multi-agent environment.
+    [ ] to use petting zoo AECEnv for the multi-agent environment with docker sandbox for agent code execution.
+    [ ] migrate the epubs as reusable environments in a petting zoo AECEnv so we can easily integrate them into the multi-agent setup. also to avoid most of the setup costs
 
 - [ ] I think we must make the project much more agent friendly 
     1. [ ] change the architecture so as to reduce token consumption. 
