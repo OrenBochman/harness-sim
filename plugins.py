@@ -170,6 +170,29 @@ class SkillPlugin:
         self.guides.clear()
 
 
+class CompactDomPlugin:
+    """Lazy adapter for counted, text-free DOM evidence."""
+    def scan(self, pages, expected):
+        from compact_dom import scan
+        return scan(pages, expected)
+
+    def brief(self, report):
+        from compact_dom import brief
+        return brief(report)
+
+    def detail(self, report, argument):
+        from compact_dom import detail
+        return detail(report, argument)
+
+    def selector(self, pages, expected, css):
+        from compact_dom import selector
+        return selector(pages, expected, css)
+
+    def pair_candidate(self, report):
+        from compact_dom import pair_candidate
+        return pair_candidate(report)
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -204,3 +227,7 @@ def fishbone_plugin(context: Any, options: dict[str, Any]) -> FishbonePlugin:
 
 def skill_plugin(context: Any, options: dict[str, Any]) -> SkillPlugin:
     return SkillPlugin(context, options)
+
+
+def compact_dom_plugin(context: Any, options: dict[str, Any]) -> CompactDomPlugin:
+    return CompactDomPlugin()

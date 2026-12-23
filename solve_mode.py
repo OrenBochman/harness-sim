@@ -171,8 +171,10 @@ class Solver:
         self.evidence_tool = self.tool_context.get('evidence_plugin')
         self.tool_context.plugin('plugins:fishbone_plugin')
         self.tool_context.plugin('plugins:skill_plugin')
+        self.tool_context.plugin('plugins:compact_dom_plugin')
         self.fishbone_tool = self.tool_context.get('fishbone_plugin')
         self.skill_tool = self.tool_context.get('skill_plugin')
+        self.dom_tool = self.tool_context.get('compact_dom_plugin')
         self.value = focused_value.Shadow(s.folder)
         self.dom_seen=set()
         self.dom_reports={}
@@ -404,7 +406,7 @@ class Solver:
             self.structure = self.structural_tool.structure(s.current_pages,s.task[1])
             self.landmarks = self.structural_tool.landmarks(s.current_pages,s.task[1])
             if n not in self.dom_reports:
-                self.dom_reports[n]=compact_dom.scan(s.current_pages,s.task[1])
+                self.dom_reports[n]=self.dom_tool.scan(s.current_pages,s.task[1])
             self.dom = self.dom_reports[n]
             self.cached = n
         rng = random.Random(i+1515)
@@ -581,7 +583,7 @@ class Solver:
                     +boundary+'\nChecks '+str(baseline)[:245]+' '
                     'Coverage means expected page/headword pairs are absent. '
                     'Fishbone counts show retained gains / evaluated tries.\n'
-                    +compact_dom.brief(self.dom)+'\n'+self.fishbone_tool.mermaid(chart,True)+'\nStructural evidence '+json.dumps(self.structure)[:780]
+                    +self.dom_tool.brief(self.dom)+'\n'+self.fishbone_tool.mermaid(chart,True)+'\nStructural evidence '+json.dumps(self.structure)[:780]
                     +'\nPrior conclusions '+str(self.reports[n][-2:])[-650:]
                     +'\nHarness evidence '+str([v['report'] for v in harness['nodes'].values()
                         if v.get('book')==n and v.get('closed')][-2:])[:500])
@@ -594,10 +596,10 @@ class Solver:
                     offset=arg.split()[-1]
                     idx=int(offset) if offset.isdecimal() and len(offset)<4 else 0
                     return lab['pairs'][idx:idx+1]
-                return compact_dom.detail(self.dom,arg)
+                return self.dom_tool.detail(self.dom,arg)
             if name=='css':
                 if any(t in arg for t in ('.c','nth-','body','other')):
-                    return compact_dom.selector(s.current_pages,s.task[1],arg)
+                    return self.dom_tool.selector(s.current_pages,s.task[1],arg)
                 return self.structural_tool.probe(s.current_pages,s.task[1],arg)
             if name=='tree':
                 return self.structure
@@ -647,7 +649,7 @@ class Solver:
             return self.fishbone_tool.mermaid(harness,True)
 
         code = ''
-        pair = compact_dom.pair_candidate(self.dom)
+        pair = self.dom_tool.pair_candidate(self.dom)
         if not replay and not local and (not self.visits[n] or (pair and n not in self.dom_seen)):
             import function_edits
             pages,expected = function_edits.sample(s.task)
