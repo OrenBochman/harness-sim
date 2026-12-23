@@ -1,0 +1,12 @@
+roles:
+  planner: {limit: 180, temperature: 0.25, thinking: true}
+  test: {limit: 300, temperature: 0.25, thinking: true}
+  reviewer: {limit: 230, temperature: 0.25, thinking: true}
+  harness: {limit: 90, temperature: 0.25, thinking: true}
+  mutation inventor: {limit: 128, temperature: 0.25, thinking: true}
+  runtime specialist: {limit: 64, temperature: 0.25, thinking: true}
+  coder: {limit: 1100, temperature: 0.35, thinking: false}
+  local coder: {limit: 640, temperature: 0.35, thinking: false}
+recovery:
+  contract_retries: 1
+  contract_backoff: 0.25

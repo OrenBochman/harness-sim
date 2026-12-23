@@ -29,6 +29,20 @@ ROLE_POLICIES = {
 }
 
 
+def configure(values: dict[str, dict]) -> None:
+    """Apply safe scalar policy overrides from runtime configuration."""
+    for role, override in values.items():
+        if role not in ROLE_POLICIES or not isinstance(override, dict):
+            continue
+        base = ROLE_POLICIES[role]
+        ROLE_POLICIES[role] = RolePolicy(
+            int(override.get('limit', base.limit)),
+            float(override.get('temperature', base.temperature)),
+            bool(override.get('thinking', base.thinking)),
+            bool(override.get('structured', base.structured)),
+            tuple(override.get('tools', base.tools)))
+
+
 def policy_for(role: str, *, limit: int | None = None,
                temperature: float | None = None, thinking: bool | None = None,
                structured: bool | None = None) -> RolePolicy:

@@ -28,7 +28,8 @@ import soup_feedback
 import skill_session as skills
 import hopper
 from harness import Context
-from harness.roles import policy_for
+from harness.roles import policy_for, configure as configure_roles
+from harness.config import load as load_runtime_config
 from harness.contracts import get_contract, planner_contract, test_spec_contract
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
@@ -145,6 +146,12 @@ def valid(code):
 class Solver:
     def __init__(self,s):
         self.s = s
+        runtime_path = s.config.get('runtime_config', 'harness.runtime.yaml')
+        try:
+            self.runtime_config = load_runtime_config(runtime_path)
+            configure_roles(self.runtime_config.get('roles', {}))
+        except (FileNotFoundError, ValueError, RuntimeError):
+            self.runtime_config = {}
         # Deterministic execution tools are loaded once per solver episode.
         # This keeps the migration boundary explicit without changing their
         # behavior or repeatedly constructing plugin state in inner loops.
@@ -570,7 +577,9 @@ class Solver:
                 'model': call_model, 'role': role, 'limit': role_policy.limit,
                 'temperature': role_policy.temperature, 'think': role_policy.thinking,
                 'validate': role_policy.structured,
-                'contract_retries': 1 if role_policy.structured else 0,
+                'contract_retries': (self.runtime_config.get('recovery', {}).get('contract_retries', 1)
+                                     if role_policy.structured else 0),
+                'contract_backoff': self.runtime_config.get('recovery', {}).get('contract_backoff', .25),
                 'remaining_budget': session.left,
                 'allowed_tools': role_policy.tools}, name='active_agent_role')
             role_tool = self.tool_context.get('active_agent_role')
