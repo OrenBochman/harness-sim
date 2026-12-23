@@ -169,7 +169,9 @@ class Solver:
         self.worker_failures=Counter()
         self.model_failures=Counter()
         self.tool_context.plugin('plugins:policy_plugin', {'models': s.models, 'seed': 17})
+        self.tool_context.plugin('plugins:event_plugin')
         self.hopper = self.tool_context.get('policy_plugin')
+        self.events = self.tool_context.get('event_plugin')
         self.calibration=warmup.Calibration(s.folder)
         self.load_cost=Counter()
         self.working_cost=Counter()
@@ -583,8 +585,14 @@ class Solver:
                 'contract_backoff': self.runtime_config.get('recovery', {}).get('contract_backoff', .25),
                 'remaining_budget': session.left,
                 'allowed_tools': role_policy.tools}, name='active_agent_role')
+            self.events.emit('agent_call', role=role, model=call_model,
+                             structured=role_policy.structured,
+                             allowed_tools=list(role_policy.tools), limit=role_policy.limit)
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
+            self.events.emit('agent_result', role=role, model=call_model,
+                             tokens=u.get('eval_count', 0), input_tokens=u.get('prompt_eval_count', 0),
+                             contract_failures=u.get('contract_failures', 0))
             add_usage(usage,u)
             calls.append(dict(role=role,model=call_model,thinking=think,allowed_tools=list(role_policy.tools),
                               preview=prompt[:480],preview_clipped=len(prompt)>480,

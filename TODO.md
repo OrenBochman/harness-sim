@@ -10,9 +10,14 @@
   roles do not rebuild provider and contract setup independently.
 - [x] **Freeze compatibility tests.** Preserve the existing CLI, JSONL ledgers,
   replay behavior, and one synthetic end-to-end run during migration.
-- [ ] **Migrate structured contracts.** Add planner, test-spec, reviewer,
-  fishbone-update, and SIM-request contracts. *(Registry added; role call sites
-  still need migration.)*
+- [ ] **Migrate structured contracts.**  Add 
+    - [ ] planner, 
+    - [ ] test-spec, 
+    - [ ] reviewer,
+    - [ ] fishbone-update,
+    - [ ] SIM-request contracts.
+    - [ ] *(Registry added; 
+    - [ ] role call sites still need migration.)*
 - [ ] **Migrate deterministic tools.** Wrap Bash, preflight, structural,
   evidence, and compact-DOM adapters; focused-mode calls now use plugins.
   Remaining DOM/CSS probes must stay allowlisted.
@@ -38,7 +43,9 @@
 - [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
   CodeGemma model so handoff/resume does not incur a slow model switch.
 - [ ] **Migrate orchestration.** Reduce `solve_mode.py` and `meta_trial.py` to
-  episode coordination, checkpointing, and event recording.
+  episode coordination, checkpointing, and event recording. Typed runtime
+  events now capture focused agent calls/results; orchestration extraction is
+  still pending.
 - [ ] **Migrate observability.** Make the dashboard consume typed runtime events
   with freshness, producer, numerator, denominator, and source links.
 - [ ] **Postpone until the runtime is stable.** PettingZoo, deep RL, token DDPP,

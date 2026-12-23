@@ -343,6 +343,30 @@ class PolicyPlugin:
         self.context = None
 
 
+class EventPlugin:
+    """In-memory typed event sink with optional callback delivery."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+        self.events = []
+        self.sink = options.get('sink')
+
+    def emit(self, kind: str, **payload: Any):
+        from harness.events import RuntimeEvent
+        event = RuntimeEvent(kind, payload).record()
+        self.events.append(event)
+        if callable(self.sink):
+            self.sink(event)
+        return event
+
+    def recent(self, limit: int = 50):
+        return list(self.events[-max(0, limit):])
+
+    def dispose(self) -> None:
+        self.events.clear()
+        self.sink = None
+        self.context = None
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -393,3 +417,7 @@ def repair_safety_plugin(context: Any, options: dict[str, Any]) -> RepairSafetyP
 
 def policy_plugin(context: Any, options: dict[str, Any]) -> PolicyPlugin:
     return PolicyPlugin(context, options)
+
+
+def event_plugin(context: Any, options: dict[str, Any]) -> EventPlugin:
+    return EventPlugin(context, options)
