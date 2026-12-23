@@ -110,6 +110,25 @@ class StructuralPlugin:
         self.context = None
 
 
+class EvidencePlugin:
+    """Metered access to the session's SIM archive and prior tests."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+        self.archive = options.get("archive")
+        if self.archive is None:
+            raise ValueError("evidence plugin requires an archive")
+
+    def search(self, argument: str, book: int, issue: str, leaf: str, model: str, turn: int):
+        return self.archive.advice(argument, book, issue, leaf, model, turn)
+
+    def tests(self, argument: str, book: int, issue: str, leaf: str):
+        return self.archive.tests(argument, book, issue, leaf)
+
+    def dispose(self) -> None:
+        self.archive = None
+        self.context = None
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -132,3 +151,7 @@ def preflight_plugin(context: Any, options: dict[str, Any]) -> PreflightPlugin:
 
 def structural_plugin(context: Any, options: dict[str, Any]) -> StructuralPlugin:
     return StructuralPlugin(context, options)
+
+
+def evidence_plugin(context: Any, options: dict[str, Any]) -> EvidencePlugin:
+    return EvidencePlugin(context, options)

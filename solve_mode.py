@@ -167,6 +167,8 @@ class Solver:
         self.working_cost=Counter()
         self.model_calls=Counter()
         self.archive = skills.Archive()
+        self.tool_context.plugin('plugins:evidence_plugin', {'archive': self.archive})
+        self.evidence_tool = self.tool_context.get('evidence_plugin')
         self.value = focused_value.Shadow(s.folder)
         self.dom_seen=set()
         self.dom_reports={}
@@ -605,9 +607,9 @@ class Solver:
                     return boundary+f" Witness #{witness['id']}\n"+read(s.folder/f"{witness['id']}.code.txt")
                 return boundary
             if name=='sim_search':
-                return self.archive.advice(arg,n,symptom,leaf,model,i)
+                return self.evidence_tool.search(arg,n,symptom,leaf,model,i)
             if name=='test_query':
-                return self.archive.tests(arg,n,symptom,leaf)
+                return self.evidence_tool.tests(arg,n,symptom,leaf)
             if name=='previous':
                 return read(s.folder/f"{self.last.get(n,0)}.code.txt")[:2000]
             if name=='reports':
