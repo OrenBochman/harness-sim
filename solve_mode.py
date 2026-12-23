@@ -570,6 +570,8 @@ class Solver:
                 'model': call_model, 'role': role, 'limit': role_policy.limit,
                 'temperature': role_policy.temperature, 'think': role_policy.thinking,
                 'validate': role_policy.structured,
+                'contract_retries': 1 if role_policy.structured else 0,
+                'remaining_budget': session.left,
                 'allowed_tools': role_policy.tools}, name='active_agent_role')
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)

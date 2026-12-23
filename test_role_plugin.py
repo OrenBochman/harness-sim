@@ -33,3 +33,23 @@ class RolePluginTests(unittest.TestCase):
                 schema={"type": "object", "required": ["outcome"],
                         "properties": {"outcome": {"type": "string"}}})
         ctx.close()
+
+    def test_contract_failure_retries_with_correction_prompt(self):
+        module = types.ModuleType("sim_trial")
+        prompts = []
+        def generate(model, prompt, seed, temperature, limit, **kw):
+            prompts.append(prompt)
+            return ('not json', {}) if len(prompts) == 1 else ('{"answer":"ok"}', {'eval_count': 2})
+        module.generate = generate
+        sys.modules["sim_trial"] = module
+        ctx = Context()
+        ctx.plugin("plugins:agent_role_plugin", {
+            "model": "fast", "role": "planner", "validate": True,
+            "contract_retries": 1, "contract_backoff": 0, "remaining_budget": 42})
+        answer, usage = ctx.get("agent_role_plugin").generate(
+            "plan", seed=1, schema={"type": "object", "required": ["answer"],
+                                    "properties": {"answer": {"type": "string"}}})
+        self.assertEqual(answer, '{"answer":"ok"}')
+        self.assertEqual(usage["contract_retries"], 1)
+        self.assertIn("Remaining context/evidence budget: 42", prompts[1])
+        ctx.close()

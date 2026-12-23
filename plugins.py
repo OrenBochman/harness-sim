@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 import subprocess
+import time
+import json
 from typing import Any
 from baml_contracts import parse_json_response
 
@@ -35,14 +37,42 @@ class AgentRolePlugin:
         self.think = options.get("think")
         self.validate = bool(options.get("validate", False))
         self.allowed_tools = tuple(options.get("allowed_tools", ()))
+        self.contract_retries = max(0, int(options.get("contract_retries", 1)))
+        self.backoff = max(0.0, float(options.get("contract_backoff", .25)))
+        self.remaining_budget = options.get("remaining_budget")
+        self.default_response = options.get("default_response")
 
     def generate(self, prompt: str, *, seed: int, schema=None):
         from sim_trial import generate
-        answer, usage = generate(self.model, prompt, seed, self.temperature, self.limit,
-                                 schema=schema, think_override=self.think)
-        if self.validate and schema is not None:
-            parse_json_response(answer, schema)
-        return answer, usage
+        current_prompt = prompt
+        total_usage = {}
+        for attempt in range(self.contract_retries + 1):
+            answer, usage = generate(self.model, current_prompt, seed + attempt,
+                                     self.temperature, self.limit, schema=schema,
+                                     think_override=self.think)
+            total_usage.update(usage)
+            if not self.validate or schema is None:
+                return answer, total_usage
+            try:
+                parse_json_response(answer, schema)
+                if attempt:
+                    total_usage['contract_retries'] = attempt
+                return answer, total_usage
+            except ValueError as exc:
+                if attempt >= self.contract_retries:
+                    if self.default_response is not None:
+                        return json.dumps(self.default_response), {
+                            **total_usage, 'contract_default': True,
+                            'contract_error': str(exc)[:240]}
+                    raise
+                remaining = ('unknown' if self.remaining_budget is None
+                             else str(self.remaining_budget))
+                current_prompt = (prompt + '\nCONTRACT FAILURE: ' + str(exc)[:240] +
+                                  '\nReturn ONLY the requested JSON object. Do not explain. '
+                                  'Remaining context/evidence budget: ' + remaining +
+                                  '. This is retry ' + str(attempt + 1) + '.')
+                if self.backoff:
+                    time.sleep(self.backoff * (2 ** attempt))
 
     def dispose(self) -> None:
         self.context = None

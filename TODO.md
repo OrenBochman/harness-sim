@@ -41,10 +41,10 @@ boundary at a time and require replay plus synthetic tests before changing the
 long-running experiment.
 
 - [ ] BAML failure recovery --> actions to use when BAML contract is broken by LLM
-  -   [ ] recover using a default value is possible
-  -   [ ] retry with exponential backoff with a prompt addition to enforce strict adherence to the broken contract, 
-  -   [ ] retry adding a penalty -- materilize to the llm the tokens & cpu budget remaining per retry.
-  -   [ ] TODO: add action ideas here
+  -   [ ] recover using a default value is possible (opt-in only)
+  -   [x] retry with exponential backoff and a strict correction prompt
+  -   [x] disclose remaining context/evidence budget on retry
+  -   [ ] record contract-failure cost and feed it into the policy reward
 
 - [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
   -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 
