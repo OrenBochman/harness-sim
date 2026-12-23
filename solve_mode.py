@@ -502,7 +502,7 @@ class Solver:
         chart = charts.setdefault(symptom,fish.tree(symptom))
         chart['resolved'] = False
         if not fish.chances(chart):
-            fish.add(chart,'Check an untested layout')
+            self.fishbone_tool.add(chart,'Check an untested layout')
         leaf = lab.get('selected_leaf') if mutation else fish.explore(chart,rng)
         rollback = copy.deepcopy(charts)
         original_leaf = leaf
@@ -666,7 +666,7 @@ class Solver:
                 parent,_,label = arg.partition(' ')
                 if name=='add_leaf' and parent not in chart['nodes']:
                     return {'error':'Unknown parent'}
-                key = fish.add(chart,label,parent) if name=='add_leaf' else fish.add(chart,arg)
+                key = self.fishbone_tool.add(chart,label,parent) if name=='add_leaf' else self.fishbone_tool.add(chart,arg)
                 if key:
                     pipeline['growth']='added'
                 return {'leaf':key} if key else {'error':'Invalid label'}
@@ -753,7 +753,7 @@ class Solver:
             code=old
         elif code:
             role = 'structure template'
-            leaf = fish.add(chart,'Alternating paragraph classes identify word and definition' if code==pair
+            leaf = self.fishbone_tool.add(chart,'Alternating paragraph classes identify word and definition' if code==pair
                             else 'Repeated label and definition structure matches reference keys')
             plan = dict(claim=chart['nodes'][leaf]['label'],prediction='More exact pairs',edit=role)
         else:
@@ -820,11 +820,11 @@ class Solver:
             if plan.get('leaf') in fish.chances(chart):
                 leaf = plan['leaf']
             elif plan.get('leaf') in chart['nodes']:
-                leaf = skills.sample(chart,plan['leaf'],rng).get('leaf',leaf)
+                leaf = self.fishbone_tool.sample(chart,plan['leaf'],rng).get('leaf',leaf)
             elif plan.get('leaf')=='new' and growth_allowed:
-                leaf = fish.add(chart,plan.get('claim','')) or leaf
+                leaf = self.fishbone_tool.add(chart,plan.get('claim','')) or leaf
             if leaf not in fish.chances(chart):
-                leaf = skills.sample(chart,leaf,rng).get('leaf') or fish.pick(chart,rng)
+                leaf = self.fishbone_tool.sample(chart,leaf,rng).get('leaf') or self.fishbone_tool.pick(chart,rng)
             chart['active'] = leaf
             title = f'B{n}/{symptom}/{leaf}'
             claim = chart['nodes'][leaf]['label']
@@ -1141,19 +1141,19 @@ class Solver:
                 pipeline['deferred'] = alternative
                 action = 'keep'
             if action in ('split','add'):
-                if fish.add(chart,alternative,leaf if action=='split' else None):
+                if self.fishbone_tool.add(chart,alternative,leaf if action=='split' else None):
                     pipeline['growth'] = action
             elif action=='issue' and len(alternative)>4:
                 if alternative not in fish.SEEDS and alternative!=symptom:
                     pipeline['growth']='issue'
                     sub = charts.setdefault(alternative,fish.tree(alternative))
                     sub['parent'] = title
-                    fish.add(sub,review.get('fix','') or alternative)
+                    self.fishbone_tool.add(sub,review.get('fix','') or alternative)
         report = f"#{i} {title} {outcome} | {review.get('conclusion','')} | {review.get('fix','')}"[:450]
         if runtime:
             report += ' | Implementation '+runtime[0]['defect']+' '+runtime[0]['method']+' '+('scored' if pipeline['evaluated'] else 'unresolved')
         if pipeline['evaluated'] and not replay:
-            fish.track(chart,leaf,i,accepted,report)
+            self.fishbone_tool.track(chart,leaf,i,accepted,report)
         chart['resolved'] = result['passed'] or (accepted and issue(result)!=primary)
         if accepted and primary in charts:
             charts[primary]['resolved'] = issue(result)!=primary
@@ -1162,7 +1162,7 @@ class Solver:
                 c['resolved'] = True
         complaints = [v for v in (plan.get('complaint'),review.get('complaint')) if v and v.lower() not in ('none','n/a','no')]
         for complaint in complaints:
-            handle = fish.add(harness,f'B{n} '+complaint)
+            handle = self.fishbone_tool.add(harness,f'B{n} '+complaint)
             if handle:
                 harness['nodes'][handle].update(book=n,closed=False)
         open_items = [k for k,v in harness['nodes'].items() if not v['closed'] and not v.get('implementation') and v.get('book')==n]
@@ -1177,7 +1177,7 @@ class Solver:
             data = session.request(name,reply.get('argument','')[:90],tool,retain=False) if name in TOOLS[1:] else None
             ok = bool(data) and name not in ('harness','sample','skill') and data not in ('[]','{}','...') and not data.endswith('...') and 'error' not in unpack(data)
             receipt = f"{name} {str(data)[:400]}" if ok else 'unresolved'
-            fish.track(harness,k,i,ok,receipt)
+            self.fishbone_tool.track(harness,k,i,ok,receipt)
             node['closed'] = ok
             report += ' | Harness '+receipt
         elapsed = monotonic()-start
@@ -1251,6 +1251,6 @@ class Solver:
         meta.save(folder/'index.json',index)
         s.investigations = index
         for name,group in charts.items():
-            text = '\n\n'.join('~~~mermaid\n'+fish.mermaid(c)+'\n~~~' for c in group.values())
+            text = '\n\n'.join('~~~mermaid\n'+self.fishbone_tool.mermaid(c)+'\n~~~' for c in group.values())
             (folder/f'{name}.md').write_text(text+'\n')
         meta.save(s.folder/'progress.json',s.summary())

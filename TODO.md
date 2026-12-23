@@ -18,9 +18,10 @@
     - [ ] SIM-request contracts.
     - [ ] *(Registry added; 
     - [ ] role call sites still need migration.)*
-- [ ] **Migrate deterministic tools.** Wrap Bash, preflight, structural,
+- [x] **Migrate deterministic tools.** Wrap Bash, preflight, structural,
   evidence, and compact-DOM adapters; focused-mode calls now use plugins.
-  Remaining DOM/CSS probes must stay allowlisted.
+  Fishbone and skill calls are also routed through plugins, and remaining DOM/CSS
+  probes stay allowlisted.
 - [ ] **Migrate roles.** Shared `AgentRolePlugin` boundary is now used by
   focused-mode calls, with local BAML validation for structured responses;
   reusable role policies now centralize budgets and thinking defaults; split

@@ -214,6 +214,10 @@ class FishbonePlugin:
         import diagnosis
         return diagnosis.pick(chart, rng)
 
+    def track(self, chart, key, attempt, improved, report):
+        import diagnosis
+        return diagnosis.track(chart, key, attempt, improved, report)
+
 
 class SkillPlugin:
     """Read-only access to checked-in Markdown skills."""
