@@ -34,7 +34,7 @@
   `--runtime-config` per-experiment selection are now available before enabling
   live edits. Contract-failure attempts, token totals, and retry time are now
   recorded for policy cost accounting.
-- [ ] **Migrate repair safety.** Typed `RepairEpisode` lifecycle added for
+- [x] **Migrate repair safety.** Typed `RepairEpisode` lifecycle added for
   test-first repair, validation, canary, promotion, rollback, and retry; wire
   existing patch-agent execution is now routed through `RepairSafetyPlugin`.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
@@ -47,8 +47,9 @@
   episode coordination, checkpointing, and event recording. Typed runtime
   events now capture focused agent calls/results and persist to
   `runtime-events.jsonl`; orchestration extraction is still pending.
-- [ ] **Migrate observability.** Make the dashboard consume typed runtime events
-  with freshness, producer, numerator, denominator, and source links.
+- [x] **Migrate observability.** The dashboard consumes a bounded typed runtime
+  event tail with freshness, producer, numerator, denominator, and clickable
+  source-attempt links; the raw event ledger remains available in each run.
 - [ ] **Postpone until the runtime is stable.** PettingZoo, deep RL, token DDPP,
   Terminal-Bench, external-provider adapters, authoring UI, and EPUB internals.
 
@@ -61,6 +62,10 @@ long-running experiment.
   -   [x] retry with exponential backoff and a strict correction prompt
   -   [x] disclose remaining context/evidence budget on retry
   -   [x] record contract-failure cost and feed it into the policy reward
+
+---
+
+
 
 - [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
   -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 
@@ -92,7 +97,6 @@ long-running experiment.
         2. [ ] Refactor the agents with the necessary hooks and interfaces to connect our agents to the rl-glue framework.
         3. [ ] Extend BaselineAgent with LLM-based decision making capabilities.
         
-
     2. [ ] Steering: it can read user input access chat history compact it. Route the relevant information to the appropriate agents or components for further processing, and monitor their SIM messages and update the user as to the current state and progress regarding their steering recommendations.
        - [ ] the gains in harness improvement compound over time by responding to feedback. 
        - Agents are often unable to perform the requested actions with the given state (i.e. they see incomplete or limited context.)

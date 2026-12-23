@@ -588,12 +588,13 @@ class Solver:
                 'allowed_tools': role_policy.tools}, name='active_agent_role')
             self.events.emit('agent_call', role=role, model=call_model,
                              structured=role_policy.structured,
-                             allowed_tools=list(role_policy.tools), limit=role_policy.limit)
+                             allowed_tools=list(role_policy.tools), limit=role_policy.limit,
+                             source_attempt=i)
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
             self.events.emit('agent_result', role=role, model=call_model,
                              tokens=u.get('eval_count', 0), input_tokens=u.get('prompt_eval_count', 0),
-                             contract_failures=u.get('contract_failures', 0))
+                             contract_failures=u.get('contract_failures', 0), source_attempt=i)
             add_usage(usage,u)
             calls.append(dict(role=role,model=call_model,thinking=think,allowed_tools=list(role_policy.tools),
                               preview=prompt[:480],preview_clipped=len(prompt)>480,

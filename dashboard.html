@@ -59,6 +59,10 @@ nav a{font-size:13px;color:#8de6c6;margin-right:14px} #heatBox,#fishNote{scroll-
 <details id="overview" open><summary>Model summary · all phases in recent history</summary><div class="scroll"><table><thead><tr><th>Model</th><th>Attempts</th><th>Best exact</th><th>Best reward ↗</th><th>Passes</th><th>Output caps</th><th>Tokens</th><th>Time</th></tr></thead><tbody id="models"></tbody></table></div><small id="switches"></small></details></section>
 <section id="study" hidden style="margin-top:16px"><h2>Harness study</h2>
 <pre id="focusState" hidden></pre>
+<details id="runtimeEvents" open><summary>Runtime events · typed producer ledger</summary>
+<small id="eventFreshness">Waiting for events…</small>
+<div class="scroll"><table><thead><tr><th>Time</th><th>Kind</th><th>Producer</th><th>Numerator</th><th>Denominator</th><th>Source</th></tr></thead><tbody id="eventRows"></tbody></table></div>
+</details>
 <details id="modelForecasts" hidden><summary>Model warmup and next-turn estimates</summary>
 <small>Probes use synthetic tasks once per model. Wins count model turns with a retained exact gain.
 Time excludes loading. Switch estimates use Ollama load time for the observed pair, then the destination or its first probe.
@@ -1039,6 +1043,17 @@ async function update(){
  if(selection!==JSON.stringify([run,at,valueId,valueScope]))return;
  if(!data.runs.length){put('status','Waiting for the first experiment');return}
  const {rows,name,status,total,current,meta}=data;
+ const events=data.runtimeEvents||[];
+ put('eventRows','');
+ for(const event of events.slice().reverse()){
+   const tr=row('eventRows',[(event.timestamp||'').replace('T',' ').replace('Z',''),event.kind||'–',event.producer||'–',event.numerator??'–',event.denominator??'–',event.source??'–']);
+   if(event.source!=null && Number.isFinite(Number(event.source))){
+     tr.className='selected'; tr.title='Open source attempt #'+event.source;
+     tr.onclick=()=>{at=String(event.source);update()};
+   }
+ }
+ const newest=events.at(-1)?.timestamp;
+ put('eventFreshness',events.length ? events.length+' events · latest '+(newest||'unknown')+' · bounded tail of 200 · source attempts are clickable' : 'No typed runtime events recorded yet.');
  if(last!==data.runs.join('|')){
  el('runs').replaceChildren(new Option('Follow newest run',''),...data.runs.map(r=>new Option(r,r)));
  el('runs').value=run;last=data.runs.join('|')}

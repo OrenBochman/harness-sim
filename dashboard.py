@@ -71,6 +71,29 @@ def limited_records(path, limit):
             continue
 
 
+def runtime_events(folder, limit=200):
+    """Return a bounded, dashboard-safe view of typed runtime events.
+
+    Events are an append-only operational ledger. Keep polling cheap while
+    retaining provenance for the attempt that produced each event.
+    """
+    rows = []
+    for event in limited_records(folder/'runtime-events.jsonl', limit):
+        if not isinstance(event, dict) or not event.get('kind'):
+            continue
+        payload = event.get('payload') if isinstance(event.get('payload'), dict) else {}
+        rows.append({
+            'timestamp': event.get('timestamp', ''),
+            'kind': event.get('kind'),
+            'producer': payload.get('role') or payload.get('model') or event.get('kind'),
+            'numerator': payload.get('numerator', payload.get('tokens', payload.get('success'))),
+            'denominator': payload.get('denominator', payload.get('input_tokens')),
+            'source': payload.get('source') or payload.get('source_attempt') or payload.get('attempt_id'),
+            'payload': payload,
+        })
+    return rows
+
+
 def dashboard_row(row):
     """Keep the monitor payload small without changing the on-disk ledger.
 
@@ -244,7 +267,7 @@ def analytics(folder, progress, number=None):
 def snapshot_signature(folder):
     """Files which can affect the JSON returned to a browser poll."""
     paths = [folder/'run.json', folder/'scores.jsonl', folder/'progress.json',
-             folder/'issues'/'index.json', folder/'run.log', ROOT/'.meta.lock']
+             folder/'issues'/'index.json', folder/'run.log', folder/'runtime-events.jsonl', ROOT/'.meta.lock']
     mutation = ROOT/'mutations'/'latest'
     if mutation.is_symlink() or mutation.is_dir():
         paths.extend((mutation/'snapshot.json', mutation/'testgen.jsonl'))
@@ -361,7 +384,9 @@ def snapshot(name='', number='', value=''):
     extra = analytics(folder,progress,selection) if progress.get('learning',{}).get('attempts') else {}
     if meta.get('meta'):
         extra['mutations'] = mutation_snapshot(folder)
-    result = dict(analytics=extra,progress=progress,runs=[d.name for d in folders], name=folder.name, status=status, total=total,
+    events = runtime_events(folder)
+    result = dict(analytics=extra, runtimeEvents=events, progress=progress,
+                  runs=[d.name for d in folders], name=folder.name, status=status, total=total,
                   meta=meta, rows=rows, current=current, notes=notes,
                   log=tail(folder/'run.log',8))
     _SNAPSHOT_CACHE[cache_key] = (signature, result)

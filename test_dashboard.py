@@ -73,3 +73,19 @@ class TestAdaptiveDashboard(unittest.TestCase):
             self.assertEqual(dashboard.snapshot()['status'], 'Interrupted')
             dashboard.fcntl.flock(lock, dashboard.fcntl.LOCK_EX)
             self.assertEqual(dashboard.snapshot()['status'], 'Running')
+
+    def test_typed_runtime_events_are_exposed_with_provenance(self):
+        events = self.run/'runtime-events.jsonl'
+        events.write_text(json.dumps({
+            'kind': 'agent_result',
+            'timestamp': '2026-01-01T00:00:00Z',
+            'payload': {'role': 'coder', 'tokens': 12, 'input_tokens': 7,
+                        'source_attempt': 4},
+        })+'\n')
+        state = dashboard.snapshot()
+        self.assertEqual(len(state['runtimeEvents']), 1)
+        event = state['runtimeEvents'][0]
+        self.assertEqual(event['producer'], 'coder')
+        self.assertEqual(event['numerator'], 12)
+        self.assertEqual(event['denominator'], 7)
+        self.assertEqual(event['source'], 4)
