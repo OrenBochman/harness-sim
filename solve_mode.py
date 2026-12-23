@@ -28,6 +28,7 @@ import soup_feedback
 import skill_session as skills
 import hopper
 from harness import Context
+from harness.roles import policy_for
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -564,10 +565,12 @@ class Solver:
                      f'Current estimate {skills.units(prompt)} input units. Prior input tokens {usage["prompt_eval_count"]}. Be concise.\n')
             prompt = meter+prompt
             started=monotonic()
+            role_policy = policy_for(role, limit=limit, temperature=temperature,
+                                     thinking=think, structured=form is not None)
             self.tool_context.plugin('plugins:agent_role_plugin', {
-                'model': call_model, 'role': role, 'limit': limit,
-                'temperature': temperature, 'think': think,
-                'validate': form is not None}, name='active_agent_role')
+                'model': call_model, 'role': role, 'limit': role_policy.limit,
+                'temperature': role_policy.temperature, 'think': role_policy.thinking,
+                'validate': role_policy.structured}, name='active_agent_role')
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
             add_usage(usage,u)

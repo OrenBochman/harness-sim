@@ -18,8 +18,9 @@
   Remaining DOM/CSS probes must stay allowlisted.
 - [ ] **Migrate roles.** Shared `AgentRolePlugin` boundary is now used by
   focused-mode calls, with local BAML validation for structured responses;
-  split planner, coder, tester, reviewer, and harness repair into role plugins
-  with separate contracts, budgets, and tool lists.
+  reusable role policies now centralize budgets and thinking defaults; split
+  planner, coder, tester, reviewer, and harness repair into role plugins with
+  separate contracts, budgets, and tool lists.
 - [ ] **Migrate repair safety.** Put test-first repair, isolated branches,
   canary reruns, promotion, rollback, and retry episodes behind one interface.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,
