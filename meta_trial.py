@@ -504,6 +504,8 @@ def run(args, monitor):
         if getattr(args,'handoff_model',None):
             config['models'] = (args.handoff_model,)
             config['handoff_model'] = args.handoff_model
+        if getattr(args, 'runtime_config', None):
+            config['runtime_config'] = args.runtime_config
         if getattr(args,'hopper',False):
             config['hopper'] = True
         if getattr(args,'thinking_model',None):

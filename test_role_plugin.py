@@ -51,5 +51,7 @@ class RolePluginTests(unittest.TestCase):
                                     "properties": {"answer": {"type": "string"}}})
         self.assertEqual(answer, '{"answer":"ok"}')
         self.assertEqual(usage["contract_retries"], 1)
+        self.assertEqual(usage["contract_failures"], 1)
+        self.assertEqual(usage["contract_input_tokens"], 0)
         self.assertIn("Remaining context/evidence budget: 42", prompts[1])
         ctx.close()

@@ -24,8 +24,10 @@
   contract, planner uses a dynamic named contract factory, and tester uses a
   nested test-spec contract; tool allowlists are recorded on role calls.
 - [ ] **Externalize runtime policy values.** `harness.runtime.yaml` now holds
-  role budgets/temperatures and BAML retry values; add schema validation and
-  per-experiment config selection before enabling live edits.
+  role budgets/temperatures and BAML retry values; schema validation and
+  `--runtime-config` per-experiment selection are now available before enabling
+  live edits. Contract-failure attempts, token totals, and retry time are now
+  recorded for policy cost accounting.
 - [ ] **Migrate repair safety.** Put test-first repair, isolated branches,
   canary reruns, promotion, rollback, and retry episodes behind one interface.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,

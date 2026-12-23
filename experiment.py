@@ -143,6 +143,7 @@ def main():
     meta.add_argument('--handoff-model',
                       choices=('qwen2.5-coder:1.5b','qwen2.5-coder:7b','qwen3.5:4b','codegemma:2b'),
                       help='Fast local model pool for this handoff; overrides resumed study models')
+    meta.add_argument('--runtime-config', help='YAML/JSON runtime policy configuration for this study')
     meta.add_argument('--resume', action='store_true')
     meta.add_argument('--no-web', action='store_true')
     for cmd in (run, watch, meta):

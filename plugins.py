@@ -46,24 +46,36 @@ class AgentRolePlugin:
         from sim_trial import generate
         current_prompt = prompt
         total_usage = {}
+        total_input = total_output = 0
+        started = time.monotonic()
         for attempt in range(self.contract_retries + 1):
             answer, usage = generate(self.model, current_prompt, seed + attempt,
                                      self.temperature, self.limit, schema=schema,
                                      think_override=self.think)
             total_usage.update(usage)
+            total_input += int(usage.get('prompt_eval_count', 0) or 0)
+            total_output += int(usage.get('eval_count', 0) or 0)
             if not self.validate or schema is None:
                 return answer, total_usage
             try:
                 parse_json_response(answer, schema)
                 if attempt:
                     total_usage['contract_retries'] = attempt
+                    total_usage['contract_failures'] = attempt
+                    total_usage['contract_input_tokens'] = total_input
+                    total_usage['contract_output_tokens'] = total_output
+                    total_usage['contract_retry_seconds'] = round(time.monotonic() - started, 3)
                 return answer, total_usage
             except ValueError as exc:
                 if attempt >= self.contract_retries:
                     if self.default_response is not None:
                         return json.dumps(self.default_response), {
                             **total_usage, 'contract_default': True,
-                            'contract_error': str(exc)[:240]}
+                            'contract_error': str(exc)[:240],
+                            'contract_failures': attempt + 1,
+                            'contract_input_tokens': total_input,
+                            'contract_output_tokens': total_output,
+                            'contract_retry_seconds': round(time.monotonic() - started, 3)}
                     raise
                 remaining = ('unknown' if self.remaining_budget is None
                              else str(self.remaining_budget))

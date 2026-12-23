@@ -21,3 +21,9 @@ class RuntimeConfigTests(unittest.TestCase):
             self.assertEqual(ROLE_POLICIES['planner'].limit, 77)
         finally:
             ROLE_POLICIES['planner'] = original
+
+    def test_validation_rejects_unsafe_retry_values(self):
+        with self.assertRaises(ValueError):
+            load_value = {'recovery': {'contract_retries': 99}}
+            from harness.config import validate
+            validate(load_value)
