@@ -29,6 +29,7 @@ import skill_session as skills
 import hopper
 from harness import Context
 from harness.roles import policy_for
+from harness.contracts import get_contract
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -1113,8 +1114,7 @@ class Solver:
                          '\nThe ordered reference FAILED. Propose a concrete next fix. Never declare success. '
                          '\nSeparate failed implementation from refuted hypothesis. Give a next fix, '
                          'a specific alternative or subissue and any missing evidence. Empty if none.',
-                         schema(dict(conclusion=None,fix=None,action=['split','add','issue','keep'],
-                                     alternative=None,complaint=None)),230)
+                         get_contract('review'),230)
             review=continuation.review(result,checks,review)
             action = review.get('action')
             alternative = fish.clean(review.get('alternative',''))

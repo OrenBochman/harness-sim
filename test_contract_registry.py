@@ -17,3 +17,9 @@ class ContractRegistryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_json_response('{"name":"x","fixture":"y","expected":"z","extra":"bad"}',
                                 get_contract("test_spec"))
+
+    def test_reviewer_contract_matches_role_fields(self):
+        value = '{"conclusion":"failed","fix":"change boundary","action":"keep",' \
+                '"alternative":"probe sibling","complaint":"missing evidence"}'
+        parsed = parse_json_response(value, get_contract("review"))
+        self.assertEqual(parsed["action"], "keep")

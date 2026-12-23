@@ -28,9 +28,11 @@ CONTRACTS: dict[str, dict[str, Any]] = {
         ["name", "fixture", "expected"],
         {"name": string(200), "fixture": string(8000), "expected": string(4000)}),
     "review": _object(
-        ["outcome", "reason", "next_action"],
-        {"outcome": {"type": "string", "minLength": 1, "maxLength": 40},
-         "reason": string(2000), "next_action": string(1000)}),
+        ["conclusion", "fix", "action", "alternative", "complaint"],
+        {"conclusion": string(1000), "fix": string(2000),
+         "action": {"type": "string", "minLength": 1, "maxLength": 20,
+                    "enum": ["split", "add", "issue", "keep"]},
+         "alternative": string(1000), "complaint": string(1000)}),
     "fishbone_update": _object(
         ["action", "path", "evidence"],
         {"action": {"type": "string", "minLength": 1, "maxLength": 40},
