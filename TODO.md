@@ -60,7 +60,55 @@ long-running experiment.
 ---
 
 
-## Post migration tasks
+## Ranked backlog after the runtime migration
+
+The migration work is complete. Remaining work is ranked by its ability to
+produce a reliable parser win; historical notes remain below unchanged.
+
+### P0 — unblock reliable progress
+
+- [ ] Duplicate-AST circuit breaker: cache recent actions and ASTs, force a
+  state-changing prompt after repeats, and cap uninformative turns.
+- [ ] Release gate: run the synthetic compatibility suite and one short
+  real-book smoke run after every harness change; stale dashboards and exits are
+  blockers.
+- [ ] Solve the current queue: focus the nearest verified candidate, then give
+  bounded diagnostic slots to B1/B12, B15, and B22. Do not add strategy arms
+  until a third book is solved and explained.
+
+### P1 — make learning change a decision
+
+- [ ] Separate coder learning from harness learning with distinct agents,
+  rewards, ledgers, and rollback decisions.
+- [ ] Measure interventions with before/after cohorts, cost, parser gain,
+  diagnostic gain, regression risk, and rollback; expose these in the dashboard.
+- [ ] Make SIM lineage actionable from author through retrieval, prompt,
+  adopted edit, test, and later gain; run a matched withholding trial.
+- [ ] Improve and calibrate value-function features and targets on held-out
+  synthetic faults before using predictions for selection.
+- [ ] Run one Bayesian design trial against cheapest-first and random probes on
+  matched fixtures.
+- [ ] Consolidate the dashboard into Solve, Investigation, Learning,
+  Cooperation, and Archive tabs.
+
+### P2 — cheap learning experiments
+
+- [ ] Freeze a benchmark ladder of DDPP masks and parser microtasks.
+- [ ] Compare nearest-solve, contextual bandit, pooled Beta, and hurdle policies
+  on held-out fixtures.
+- [ ] Test delayed credit and cooperation with no-SIM, one-agent, and explicit
+  planner/coder/reviewer ablations under equal budgets.
+- [ ] Verify transfer on unseen layouts, separately reporting adaptation cost and
+  regressions.
+
+### P3 — postponed portability
+
+- [ ] Terminal-Bench 2.1 training / Terminal-Bench 4 evaluation.
+- [ ] PettingZoo/Docker environments for reusable EPUB tasks.
+- [ ] SIM adapters for Ollama, Codex CLI, VS Code, and DeepSeek.
+- [ ] Authoring card UI and steering/version history.
+
+## Historical backlog (preserved)
 
 - [ ] Duplicate AST (How to solve it)
   -  [ ] each duplicate AST wates explorations steps.
@@ -101,9 +149,9 @@ long-running experiment.
     1. [ ] change the architecture so as to reduce token consumption. 
     2. [ ] introduce an execution entry point that agents can investigate from.
     3. [ ] support conditional loading via inspection of header metadata  -- i.e. support a grep "---\n\n*\n\n---" pattern to extract and evaluate header to determine if the content should be loaded 
-    3. [ ] create a unified interface for the agents and a parent class. [Reducing code repetition & facilitate inspection of fewer & shorter units of information]
-    4. [ ] implement BAML (boundary-aware markup language) to ensure LLM output conforms to requested boundaries.
-    5. [ ] structure reusable RL components to support swapping out their algorithms and policies easily. We want to be able to scale from a UCB bandit, >> Thompson Sampling >> contextual bandit >> hierarchical RL >>  >> full multi-agent RL. with minimal fuss.
+    3. ~~[ ] create a unified interface for the agents and a parent class.~~ *(Context and RolePlugin provide this boundary.)*
+    4. ~~[ ] implement BAML (boundary-aware markup language) to ensure LLM output conforms to requested boundaries.~~ *(implemented in the runtime migration)*
+    5. ~~[ ] structure reusable RL components to support swapping out their algorithms and policies easily.~~ *(the shared policy boundary is implemented; richer RL remains P2)*
     6. Context engineering This is a hard requirements for paid agents but a preferred practice for unpaid agents as well.
     6. [ ] many long running processes (like SIM message generation) create unbounded token streams. As such they should be excluded from flooding into LLM context. Yet they contain valuable information that may be needed later for debugging, evaluation or policy learning. Thus such information must be hidden and accessed via metered "tooling". (sampling, filtering, search, summarization, compacting, CoreSet creation.) 
     7. [ ] Where there are both paid and unpaid LLM in the system, we require that unbounded information streams not be inaccessible to paid agents, they should be preprocessed by a local unpaid model and the resulting token bounded summary be made available to the paid agents. This can include up to three samples - if requested for the purpose of generating code to access/process it.
@@ -147,7 +195,9 @@ long-running experiment.
   are promoted to high priority and survive restarts.
 - [ ] **Make harness interventions measurable.** For every environment change record before/after cohorts, cost, parser gain, diagnostic gain, regression risk and rollback state. Add dashboard views for unread requests, acted-on requests, outstanding requests and interventions that improved later attempts.
 - [ ] **Add sticky model hopping (secondary).** Keep the current model for a minimum dwell, charge an explicit switching-time cost, and switch only when the sampled cost-adjusted advantage exceeds a margin. Compare against the existing graceful hopper on matched toy tasks before enabling it in long runs.
-- [ ] **Restore a shared action interface.** Record state, available actions, chosen action, probability, policy version, parent and outcome. Let a simple fixed rule, bandit and learned policy choose among the same probes, tests, local patches and rewrites. Make skipped learner updates visible. Replaying the ledger must reconstruct the same decision state.
+- [x] **Restore a shared action interface.** `PolicyState`, `PolicyAction`, and
+  `PolicyOutcome` record state, available actions, chosen action, policy
+  version, parent, and outcome. Learned policy comparisons remain P2.
 - [ ] **Improve features and targets.** Use failure cluster, DOM path coverage, sibling transitions, changed helper, execution coverage, distance to first differing output, previous failures and surviving tests. Predict validity, gain given validity, gain magnitude, regression risk and cost separately. Distinguish features available before generation from those available for ranking drafts. Check calibration, positive-case ranking and gain per hour against rolling, zero-recovery and fixed local-edit baselines.
 - [ ] **Use mutation evidence.** Treat a reproducible metric drop from an isolated mutation as evidence of sensitivity. Test whether it identifies the right edit site on hidden seeded faults. Credit useful tests for detecting regressions early. Keep diagnostic utility, accepted engineering gain and cost in separate records.
 - [ ] **Run a Bayesian design trial.** For each hypothesis specify what observation favors it and what decision would change. Compare expected improvement in the next decision per second with cheapest-first and random probes on matched fixtures. Log prior, prediction, observation, posterior and changed action. A surprising result alone earns no engineering reward.
@@ -177,4 +227,20 @@ long-running experiment.
 - use Permutation Feature Importance (PFI) via the TreeSweeper pacage to identify influential features in model predictions and guide feature selection or debugging in linear function approximators and fishbone diagrams models.
 - explore SHAP (SHapley Additive exPlanations) values for more granular attribution of feature contributions, especially in complex or ensemble models.
 - are the branches of a fishbone diagram independent or do they have a hidden interaction?
+
+## Completed
+
+- Runtime plugin foundation, centralized role construction, deterministic tool
+  plugins, named BAML contracts, role policies, repair safety, policy boundary,
+  orchestration boundary, observability, and fast handoff routing.
+- Evaluator/P0 protections: distinct metrics, persistent focus, local edits,
+  test gates, repeated-failure handling, and decision-path traces.
+- Durable harness-feedback inbox with deduplication and repeated-request
+  priority promotion.
+- Historical strategy experiments: mutation sensitivity, constrained/boundary
+  DDPP, spin-glass/fuzz controls, function-level generation, and Bayesian
+  mutation selection. These remain evidence, not default production policy.
+
+The archived checklists above are intentionally retained. Items marked with
+strike-through are obsolete duplicates, not deleted history.
     
