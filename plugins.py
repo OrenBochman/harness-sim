@@ -309,6 +309,28 @@ class RepairSafetyPlugin:
         self.agent = None
 
 
+class PolicyPlugin:
+    """Swappable policy boundary; graceful hopper is the current policy."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        import hopper
+        self.context = context
+        self.policy_name = options.get('policy', 'graceful_hopper')
+        if self.policy_name != 'graceful_hopper':
+            raise ValueError(f'unknown policy: {self.policy_name}')
+        self.policy = hopper.GracefulHopper(options.get('models', ()),
+                                            seed=int(options.get('seed', 0)))
+
+    def choose(self, candidates, forecast=None, current=None):
+        return self.policy.choose(candidates, forecast, current)
+
+    def observe(self, model, win, seconds, switched=False):
+        return self.policy.observe(model, win, seconds, switched)
+
+    def dispose(self) -> None:
+        self.policy = None
+        self.context = None
+
+
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
 
@@ -355,3 +377,7 @@ def compact_dom_plugin(context: Any, options: dict[str, Any]) -> CompactDomPlugi
 
 def repair_safety_plugin(context: Any, options: dict[str, Any]) -> RepairSafetyPlugin:
     return RepairSafetyPlugin(context, options)
+
+
+def policy_plugin(context: Any, options: dict[str, Any]) -> PolicyPlugin:
+    return PolicyPlugin(context, options)
