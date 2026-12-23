@@ -319,12 +319,24 @@ class PolicyPlugin:
             raise ValueError(f'unknown policy: {self.policy_name}')
         self.policy = hopper.GracefulHopper(options.get('models', ()),
                                             seed=int(options.get('seed', 0)))
+        self.last_decision = None
 
     def choose(self, candidates, forecast=None, current=None):
-        return self.policy.choose(candidates, forecast, current)
+        chosen = self.policy.choose(candidates, forecast, current)
+        self.last_decision = {
+            'policy': self.policy_name,
+            'candidates': list(candidates),
+            'current': current,
+            'chosen': chosen,
+            'forecasted': forecast is not None,
+        }
+        return chosen
 
     def observe(self, model, win, seconds, switched=False):
         return self.policy.observe(model, win, seconds, switched)
+
+    def decision(self):
+        return dict(self.last_decision) if self.last_decision else None
 
     def dispose(self) -> None:
         self.policy = None

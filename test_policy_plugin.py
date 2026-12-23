@@ -11,4 +11,6 @@ class PolicyPluginTests(unittest.TestCase):
         self.assertEqual(policy.choose(['fast']), 'fast')
         policy.observe('fast', True, .1)
         self.assertEqual(policy.policy.tries['fast'], 1)
+        self.assertEqual(policy.decision()['chosen'], 'fast')
+        self.assertEqual(policy.decision()['policy'], 'graceful_hopper')
         ctx.close()
