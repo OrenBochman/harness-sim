@@ -6,6 +6,25 @@ from study_cards import parse_review
 
 
 class TestLinks(unittest.TestCase):
+    def test_actionable_chain_and_matched_withholding(self):
+        rows = [
+            dict(id=1, book=1, helper='blocks', model='a', hypothesis='group headings',
+                 review={'coder':'group headings', 'harness':'check boundaries'}),
+            dict(id=2, book=1, helper='blocks', model='b', card_id=1,
+                 prompt_strategy='cards', ast_key='edit-2', checks={'missing': 0},
+                 improvement=.2, withholding_group='delivered'),
+            dict(id=3, book=1, helper='blocks', model='b', ast_key='edit-3',
+                 improvement=.05, withholding_group='withheld'),
+        ]
+        result = sim_links.lineage(rows, {row['id']: row for row in rows})
+        chain = result['chains'][0]
+        self.assertEqual(chain['authored']['hypothesis'], 'group headings')
+        self.assertEqual(chain['retrieval'][0]['attempt'], 2)
+        self.assertEqual(chain['adopted'][0]['gain'], .2)
+        self.assertEqual(chain['tests'][0]['checks']['missing'], 0)
+        self.assertEqual(result['withholding']['matched'], 1)
+        self.assertFalse(result['withholding']['causal_claim'])
+
     def test_card_is_not_code_parent_or_implementation_receipt(self):
         rows = [
             dict(id=1,book=2,helper='blocks',model='a',review=dict(probe='links',

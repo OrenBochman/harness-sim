@@ -90,8 +90,11 @@ produce a reliable parser win; historical notes remain below unchanged.
   Harness intervention records now carry the measurement schema and bounded
   dashboard summaries; post-intervention cohorts remain explicit until a
   resumed run supplies them.
-- [ ] Make SIM lineage actionable from author through retrieval, prompt,
+- [x] Make SIM lineage actionable from author through retrieval, prompt,
   adopted edit, test, and later gain; run a matched withholding trial.
+  `sim_links.lineage()` now emits actionable chains and an explicitly labeled
+  delivered-vs-withheld report. Synthetic matched trials are descriptive only
+  (`causal_claim=false`) until randomized propensities are available.
 - [ ] Improve and calibrate value-function features and targets on held-out
   synthetic faults before using predictions for selection.
 - [ ] Run one Bayesian design trial against cheapest-first and random probes on

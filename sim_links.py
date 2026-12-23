@@ -12,6 +12,31 @@ def substantive(text):
         and not re.fullmatch(r'exact\s+[\d /]+', s))
 
 
+def matched_withholding(history):
+    """Compare explicitly labeled delivered/withheld rows on matched keys."""
+    groups = defaultdict(lambda: defaultdict(list))
+    for row in history:
+        group = row.get('withholding_group')
+        if group not in ('delivered', 'withheld'):
+            continue
+        key = (row.get('book'), row.get('helper'), row.get('model'), row.get('cause'))
+        groups[key][group].append(row)
+    pairs = []
+    for key, sides in groups.items():
+        if not sides['delivered'] or not sides['withheld']:
+            continue
+        delivered, withheld = sides['delivered'], sides['withheld']
+        d_gain = sum(float(r.get('improvement', 0)) for r in delivered) / len(delivered)
+        w_gain = sum(float(r.get('improvement', 0)) for r in withheld) / len(withheld)
+        pairs.append(dict(book=key[0], helper=key[1], model=key[2], cause=key[3],
+                          delivered_n=len(delivered), withheld_n=len(withheld),
+                          delivered_gain=round(d_gain, 8), withheld_gain=round(w_gain, 8),
+                          gain_delta=round(d_gain-w_gain, 8),
+                          delivered_wins=sum(bool(r.get('improvement')) for r in delivered),
+                          withheld_wins=sum(bool(r.get('improvement')) for r in withheld)))
+    return dict(matched=len(pairs), pairs=pairs, eligible=bool(pairs), causal_claim=False)
+
+
 def lineage(history, metrics):
     """Separate exposure, measured outcomes and code ancestry from causality."""
     sources, links, requests, trial = {}, [], [], defaultdict(Counter)
@@ -75,8 +100,33 @@ def lineage(history, metrics):
                 item['receipt'] = dict(id=r['id'],check=key,observed=checks[key])
             if r.get('passed') and 'pass' not in item:
                 item['pass'] = r['id']
+    chains = []
+    for card_id, source in sorted(sources.items()):
+        origin = metrics[card_id]
+        retrieved = [r for r in history if r.get('card_id') == card_id]
+        chains.append(dict(
+            card_id=card_id,
+            authored=dict(attempt=card_id, book=source['book'],
+                          hypothesis=(origin.get('hypothesis') or
+                                      (origin.get('review') or {}).get('coder')),
+                          harness=(origin.get('review') or {}).get('harness')),
+            retrieval=[dict(attempt=r['id'], model=r.get('model'), included=True,
+                            prompt=r.get('prompt_strategy'), arm=r.get('arm'))
+                       for r in retrieved],
+            adopted=[dict(attempt=r['id'], helper=r.get('helper'),
+                          edit=r.get('ast_key') or r.get('sha256'),
+                          gain=r.get('improvement', 0))
+                     for r in retrieved if r.get('improvement', 0) > 0],
+            tests=[dict(attempt=r['id'], checks=r.get('checks')) for r in retrieved
+                   if r.get('checks') and not r.get('reject_stage')],
+            later_gains=[dict(attempt=r['id'], gain=r.get('improvement', 0))
+                         for r in history if r['id'] > card_id
+                         and r.get('improvement', 0) > 0
+                         and (r.get('card_id') == card_id or r.get('base_id') == card_id)],
+        ))
     legacy = {r[k] for r in history for k in ('card_id','base_id') if r.get(k)}
     return dict(links=links, requests=requests, trial=trial, delayed=delayed,
+                chains=chains, withholding=matched_withholding(history),
                 earlier=[{k:metrics[i].get(k) for k in ('id','book','helper','model')}
                          for i in sorted(legacy) if i in metrics and not metrics[i].get('learning')])
 
