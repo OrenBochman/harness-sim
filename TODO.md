@@ -222,6 +222,8 @@ produce a reliable parser win; historical notes remain below unchanged.
 - [ ] I recall that the sim paper used only 10 sim messages per task and I think the gave them fairly basic coding tasks from a data set. Our approch faces scaling problems I did not expect but also exceed the original in many ways. We should consider such problems for testing RL and MARL quickly.
 
 
+
+
 ## Data science ideas
 
 - use Permutation Feature Importance (PFI) via the TreeSweeper pacage to identify influential features in model predictions and guide feature selection or debugging in linear function approximators and fishbone diagrams models.
@@ -247,3 +249,4 @@ produce a reliable parser win; historical notes remain below unchanged.
 The archived checklists above are intentionally retained. Items marked with
 strike-through are obsolete duplicates, not deleted history.
     
+
