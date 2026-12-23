@@ -90,6 +90,10 @@ produce a reliable parser win; historical notes remain below unchanged.
   matched fixtures.
 - [ ] Consolidate the dashboard into Solve, Investigation, Learning,
   Cooperation, and Archive tabs.
+- [ ] add a project map for harness improvement agent so it can directly locate components and understand their responsibilities and relationship
+- [ ] add yaml like headers to code file for metadata and structured information that can be read without loading the full file using head or grep.
+
+
 
 ### P2 — cheap learning experiments
 
