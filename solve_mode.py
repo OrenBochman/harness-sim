@@ -27,6 +27,7 @@ import ast_repairs as library
 import soup_feedback
 import skill_session as skills
 import hopper
+from harness import Context
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -144,6 +145,12 @@ def valid(code):
 class Solver:
     def __init__(self,s):
         self.s = s
+        # Deterministic execution tools are loaded once per solver episode.
+        # This keeps the migration boundary explicit without changing their
+        # behavior or repeatedly constructing plugin state in inner loops.
+        self.tool_context = Context()
+        self.tool_context.plugin('plugins:preflight_plugin')
+        self.preflight_tool = self.tool_context.get('preflight_plugin')
         self.focus=fp.Investigation(s.config)
         self.pause=''
         self.local_cache=None
@@ -644,7 +651,7 @@ class Solver:
             for candidate in candidates:
                 if (n,sim.fingerprint(candidate)) in self.seen:
                     continue
-                if impl.preflight(candidate,[]):
+                if self.preflight_tool.preflight(candidate,[]):
                     continue
                 score,_ = meta.evaluate(candidate,sample_task)
                 if score.get('correct_page_and_word'):
@@ -958,7 +965,7 @@ class Solver:
                     if not evaluated.get('correct_page_and_word'):
                         continue
                 observed=contracts.behavior(item['code'])
-                if observed and observed!=baseline_output and impl.preflight(item['code'],variants) is None:
+                if observed and observed!=baseline_output and self.preflight_tool.preflight(item['code'],variants) is None:
                     code=item['code']
                     pipeline['duplicate_route']='DPP '+item['name']
                     break
