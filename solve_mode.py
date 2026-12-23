@@ -29,7 +29,7 @@ import skill_session as skills
 import hopper
 from harness import Context
 from harness.roles import policy_for
-from harness.contracts import get_contract, planner_contract
+from harness.contracts import get_contract, planner_contract, test_spec_contract
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -119,9 +119,7 @@ def run_test(case,code):
 def test_pair(ask,title,claim,old,alpha,rng,existing):
     row_schema = schema(dict(word=None,text=None,page=None))
     row_schema['properties']['page'] = dict(type='integer',minimum=0,maximum=5)
-    form = dict(type='object',properties=dict(
-        pages=dict(type='array',items=dict(type='string'),maxItems=5),
-        rows=dict(type='array',items=row_schema,maxItems=8)),required=['pages','rows'])
+    form = test_spec_contract()
     variants = [dict(existing)] if existing else []
     regenerate = rng.random()<alpha
     for index in range(len(variants),1+int(regenerate)):

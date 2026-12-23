@@ -25,8 +25,12 @@ CONTRACTS: dict[str, dict[str, Any]] = {
         ["diagnosis", "leaf", "test", "edit", "prediction"],
         {name: string(2000) for name in ("diagnosis", "leaf", "test", "edit", "prediction")}),
     "test_spec": _object(
-        ["name", "fixture", "expected"],
-        {"name": string(200), "fixture": string(8000), "expected": string(4000)}),
+        ["pages", "rows"],
+        {"pages": {"type": "array", "items": string(12000), "maxItems": 5},
+         "rows": {"type": "array", "maxItems": 8, "items": _object(
+             ["page", "word", "text"],
+             {"page": {"type": "integer", "minimum": 0, "maximum": 5},
+              "word": string(250), "text": string(250)})}}),
     "review": _object(
         ["conclusion", "fix", "action", "alternative", "complaint"],
         {"conclusion": string(1000), "fix": string(2000),
@@ -62,3 +66,7 @@ def planner_contract(tools: list[str], layouts: list[str], api: list[str]) -> di
          "prediction": string(1000),
          "layout": {"type": "string", "minLength": 1, "enum": layouts},
          "api": {"type": "string", "minLength": 1, "enum": api}})
+
+
+def test_spec_contract() -> dict[str, Any]:
+    return CONTRACTS["test_spec"]

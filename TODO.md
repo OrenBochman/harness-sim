@@ -21,8 +21,8 @@
   reusable role policies now centralize budgets and thinking defaults; split
   planner, coder, tester, reviewer, and harness repair into role plugins with
   separate contracts, budgets, and tool lists. Reviewer now uses its named
-  contract and planner uses a dynamic named contract factory; tool allowlists
-  are recorded on role calls.
+  contract, planner uses a dynamic named contract factory, and tester uses a
+  nested test-spec contract; tool allowlists are recorded on role calls.
 - [ ] **Migrate repair safety.** Put test-first repair, isolated branches,
   canary reruns, promotion, rollback, and retry episodes behind one interface.
 - [ ] **Migrate policies.** Give hopper, fixed rules, bandits, Bayesian design,

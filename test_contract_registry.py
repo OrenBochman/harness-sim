@@ -1,6 +1,6 @@
 import unittest
 
-from harness.contracts import CONTRACTS, get_contract, planner_contract
+from harness.contracts import CONTRACTS, get_contract, planner_contract, test_spec_contract
 from baml_contracts import parse_json_response
 
 
@@ -33,3 +33,10 @@ class ContractRegistryTests(unittest.TestCase):
         bad = value.replace('"tool":"sim_search"', '"tool":"bash"')
         with self.assertRaises(ValueError):
             parse_json_response(bad, contract)
+
+    def test_nested_test_spec_contract_checks_rows(self):
+        value = '{"pages":["<p>x</p>"],"rows":[{"page":0,"word":"x","text":"meaning"}]}'
+        self.assertEqual(parse_json_response(value, test_spec_contract())["rows"][0]["page"], 0)
+        bad = value.replace('"page":0', '"page":"zero"')
+        with self.assertRaises(ValueError):
+            parse_json_response(bad, test_spec_contract())

@@ -67,15 +67,39 @@ def parse_json_response(answer: str, schema: dict[str, Any]) -> dict[str, Any]:
     properties = schema.get("properties", {})
     if schema.get("additionalProperties") is False and set(value) - set(properties):
         raise ValueError("BAML contract violation: unexpected fields")
-    for name, rule in properties.items():
-        if name not in value:
-            continue
-        item = value[name]
+    def validate_value(name: str, item: Any, rule: dict[str, Any]) -> None:
         if rule.get("type") == "string" and not isinstance(item, str):
             raise ValueError(f"BAML contract violation: {name} must be a string")
+        if rule.get("type") == "integer" and (type(item) is not int):
+            raise ValueError(f"BAML contract violation: {name} must be an integer")
+        if rule.get("type") == "array":
+            if not isinstance(item, list):
+                raise ValueError(f"BAML contract violation: {name} must be an array")
+            if len(item) > rule.get("maxItems", 2**31):
+                raise ValueError(f"BAML contract violation: {name} has too many items")
+            child = rule.get("items")
+            if child:
+                for index, value in enumerate(item):
+                    validate_value(f"{name}[{index}]", value, child)
         if "enum" in rule and item not in rule["enum"]:
             raise ValueError(f"BAML contract violation: {name} is not an allowed value")
+        if isinstance(item, dict) and rule.get("type") == "object":
+            required_child = set(rule.get("required", []))
+            if not required_child.issubset(item):
+                raise ValueError(f"BAML contract violation: {name} is missing fields")
+            child_props = rule.get("properties", {})
+            if rule.get("additionalProperties") is False and set(item) - set(child_props):
+                raise ValueError(f"BAML contract violation: {name} has unexpected fields")
+            for child_name, child_rule in child_props.items():
+                if child_name in item:
+                    validate_value(f"{name}.{child_name}", item[child_name], child_rule)
+
         if isinstance(item, str) and (len(item) < rule.get("minLength", 0)
                                       or len(item) > rule.get("maxLength", 2**31)):
             raise ValueError(f"BAML contract violation: {name} has invalid length")
+
+    for name, rule in properties.items():
+        if name not in value:
+            continue
+        validate_value(name, value[name], rule)
     return value
