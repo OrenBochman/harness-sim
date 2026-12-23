@@ -28,8 +28,9 @@ from urllib.error import HTTPError, URLError
 import difflib
 
 import hopper
-from baml_contracts import EDIT_SCHEMA, EditProposal, parse_edit_response
+from baml_contracts import EditProposal, parse_edit_response
 from harness import Context, run_agent
+from harness.contracts import get_contract
 
 
 # Models from local_models_use_cases.csv that are practical on an 8 GB GPU.
@@ -364,10 +365,10 @@ class HarnessImprovementLoop:
                    "\nUse a different repair strategy; do not repeat the failed response." if retry_reason else "") +
                   "\n\nSOURCE CONTEXT:" + self._context())
         self.last_prompt = prompt
-        runtime = Context.for_agent(model, contracts={"edit": EDIT_SCHEMA}, limit=900)
+        runtime = Context.for_agent(model, contracts={"edit": get_contract("edit")}, limit=900)
         try:
             answer = run_agent(runtime, prompt, seed=9017 + request.count,
-                               temperature=.2, limit=900, schema=EDIT_SCHEMA,
+                               temperature=.2, limit=900, schema=get_contract("edit"),
                                contract="edit")
         finally:
             runtime.close()

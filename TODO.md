@@ -8,10 +8,11 @@
   provider generation; begin with harness edit proposals.
 - [x] **Centralize agent runtime construction.** Reuse `Context.for_agent()` so
   roles do not rebuild provider and contract setup independently.
-- [ ] **Freeze compatibility tests.** Preserve the existing CLI, JSONL ledgers,
+- [x] **Freeze compatibility tests.** Preserve the existing CLI, JSONL ledgers,
   replay behavior, and one synthetic end-to-end run during migration.
 - [ ] **Migrate structured contracts.** Add planner, test-spec, reviewer,
-  fishbone-update, and SIM-request contracts.
+  fishbone-update, and SIM-request contracts. *(Registry added; role call sites
+  still need migration.)*
 - [ ] **Migrate deterministic tools.** Wrap Bash, preflight, tests, DOM/CSS
   probes, SIM search, fishbones, and skill retrieval as allowlisted plugins.
 - [ ] **Migrate roles.** Split planner, coder, tester, reviewer, and harness

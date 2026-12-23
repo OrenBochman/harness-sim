@@ -1,0 +1,49 @@
+"""Named response contracts shared by runtime roles.
+
+Schemas stay deliberately small. They constrain the boundary between a model
+and the harness; semantic checks belong to the role that consumes the result.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from baml_contracts import EDIT_SCHEMA
+
+
+def _object(required: list[str], properties: dict[str, Any], *, extra: bool = False) -> dict[str, Any]:
+    return {"type": "object", "additionalProperties": extra,
+            "required": required, "properties": properties}
+
+
+def string(max_length: int = 4000) -> dict[str, Any]:
+    return {"type": "string", "minLength": 1, "maxLength": max_length}
+
+
+CONTRACTS: dict[str, dict[str, Any]] = {
+    "edit": EDIT_SCHEMA,
+    "plan": _object(
+        ["diagnosis", "leaf", "test", "edit", "prediction"],
+        {name: string(2000) for name in ("diagnosis", "leaf", "test", "edit", "prediction")}),
+    "test_spec": _object(
+        ["name", "fixture", "expected"],
+        {"name": string(200), "fixture": string(8000), "expected": string(4000)}),
+    "review": _object(
+        ["outcome", "reason", "next_action"],
+        {"outcome": {"type": "string", "minLength": 1, "maxLength": 40},
+         "reason": string(2000), "next_action": string(1000)}),
+    "fishbone_update": _object(
+        ["action", "path", "evidence"],
+        {"action": {"type": "string", "minLength": 1, "maxLength": 40},
+         "path": string(500), "evidence": string(2000)}),
+    "sim_request": _object(
+        ["kind", "request", "priority"],
+        {"kind": string(80), "request": string(2000),
+         "priority": {"type": "string", "minLength": 1, "maxLength": 20}}),
+}
+
+
+def get_contract(name: str) -> dict[str, Any]:
+    try:
+        return CONTRACTS[name]
+    except KeyError as exc:
+        raise KeyError(f"unknown harness contract: {name}") from exc
