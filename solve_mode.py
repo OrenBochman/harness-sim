@@ -30,7 +30,7 @@ import hopper
 from harness import Context
 from harness.roles import policy_for, configure as configure_roles
 from harness.config import load as load_runtime_config
-from harness.contracts import get_contract, planner_contract, test_spec_contract
+from harness.contracts import get_contract, planner_contract, test_spec_contract, validate as validate_contract
 
 TEST_BRIEF = """Test specialist. Use a minimal synthetic fixture and one observable behavior.
 Arrange invented HTML, act by calling extract, assert exact ordered rows. Cover a boundary
@@ -1150,6 +1150,16 @@ class Solver:
                     sub = charts.setdefault(alternative,fish.tree(alternative))
                     sub['parent'] = title
                     self.fishbone_tool.add(sub,review.get('fix','') or alternative)
+        # Turn review decisions into explicit, validated artifacts.  These
+        # contracts keep fishbone growth and harness requests machine-readable
+        # even when the originating review is free-form JSON.
+        fishbone_updates = []
+        review_action = review.get('action', 'keep')
+        if review_action in ('split', 'add', 'issue'):
+            fishbone_updates.append(validate_contract('fishbone_update', {
+                'action': review_action, 'path': str(leaf),
+                'evidence': (review.get('alternative') or review.get('fix') or '')[:2000]}))
+        sim_requests = []
         report = f"#{i} {title} {outcome} | {review.get('conclusion','')} | {review.get('fix','')}"[:450]
         if runtime:
             report += ' | Implementation '+runtime[0]['defect']+' '+runtime[0]['method']+' '+('scored' if pipeline['evaluated'] else 'unresolved')
@@ -1163,6 +1173,8 @@ class Solver:
                 c['resolved'] = True
         complaints = [v for v in (plan.get('complaint'),review.get('complaint')) if v and v.lower() not in ('none','n/a','no')]
         for complaint in complaints:
+            sim_requests.append(validate_contract('sim_request', {
+                'kind': 'harness_gap', 'request': str(complaint)[:2000], 'priority': 'normal'}))
             handle = self.fishbone_tool.add(harness,f'B{n} '+complaint)
             if handle:
                 harness['nodes'][handle].update(book=n,closed=False)
@@ -1188,6 +1200,7 @@ class Solver:
                       efficiency=round(1000*gain/actual,5) if actual else None)
         card = dict(**model_info,title=title,dom_version=1,runtime=runtime,nudge=nudge,ast_trial=ast_trial,pipeline=pipeline,replay_of=source['id'] if replay else None,plan=plan,requests=[q for q in responses if q['role']=='planner'],
                     harness_requests=[q for q in responses if q['role']=='harness'],charts=charts,harness=harness,
+                    fishbone_updates=fishbone_updates,sim_requests=sim_requests,
                     budget=budget,target=target,endpoints={k:checks.get(k,'unscored') for k in ('first','last')},
                     report=report,tests=variants,accepted=accepted,exact_gain=gain,calls=calls,
                     code_file=f'{i}.code.txt',parent=(prior or {}).get('id'))

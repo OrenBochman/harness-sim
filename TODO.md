@@ -10,14 +10,10 @@
   roles do not rebuild provider and contract setup independently.
 - [x] **Freeze compatibility tests.** Preserve the existing CLI, JSONL ledgers,
   replay behavior, and one synthetic end-to-end run during migration.
-- [ ] **Migrate structured contracts.**  Add 
-    - [ ] planner, 
-    - [ ] test-spec, 
-    - [ ] reviewer,
-    - [ ] fishbone-update,
-    - [ ] SIM-request contracts.
-    - [ ] *(Registry added; 
-    - [ ] role call sites still need migration.)*
+- [x] **Migrate structured contracts.** Planner, test-spec, reviewer,
+  fishbone-update, and SIM-request contracts are registered and validated at
+  their active role/artifact boundaries. Follow-up fishbone and harness
+  requests are stored as typed records in the solver card.
 - [x] **Migrate deterministic tools.** Wrap Bash, preflight, structural,
   evidence, and compact-DOM adapters; focused-mode calls now use plugins.
   Fishbone and skill calls are also routed through plugins, and remaining DOM/CSS
@@ -64,6 +60,7 @@ long-running experiment.
   -   [x] record contract-failure cost and feed it into the policy reward
 
 ---
+
 
 
 

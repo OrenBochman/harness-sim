@@ -1,6 +1,6 @@
 import unittest
 
-from harness.contracts import CONTRACTS, get_contract, planner_contract, test_spec_contract
+from harness.contracts import CONTRACTS, get_contract, planner_contract, test_spec_contract, validate
 from baml_contracts import parse_json_response
 
 
@@ -40,3 +40,13 @@ class ContractRegistryTests(unittest.TestCase):
         bad = value.replace('"page":0', '"page":"zero"')
         with self.assertRaises(ValueError):
             parse_json_response(bad, test_spec_contract())
+
+    def test_follow_up_artifacts_use_named_contracts(self):
+        update = validate('fishbone_update', {
+            'action': 'split', 'path': 'B5/H2', 'evidence': 'boundary probe'})
+        request = validate('sim_request', {
+            'kind': 'harness_gap', 'request': 'add a DOM probe', 'priority': 'normal'})
+        self.assertEqual(update['action'], 'split')
+        self.assertEqual(request['kind'], 'harness_gap')
+        with self.assertRaises(ValueError):
+            validate('sim_request', {'kind': 'harness_gap', 'request': 'x', 'priority': 'urgent', 'extra': 1})

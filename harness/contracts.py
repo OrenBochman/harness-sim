@@ -6,8 +6,10 @@ and the harness; semantic checks belong to the role that consumes the result.
 from __future__ import annotations
 
 from typing import Any
+import json
 
 from baml_contracts import EDIT_SCHEMA
+from baml_contracts import parse_json_response
 
 
 def _object(required: list[str], properties: dict[str, Any], *, extra: bool = False) -> dict[str, Any]:
@@ -53,6 +55,13 @@ def get_contract(name: str) -> dict[str, Any]:
         return CONTRACTS[name]
     except KeyError as exc:
         raise KeyError(f"unknown harness contract: {name}") from exc
+
+
+def validate(name: str, value: dict[str, Any]) -> dict[str, Any]:
+    """Validate a structured artifact at a runtime boundary."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} contract requires an object")
+    return parse_json_response(json.dumps(value), get_contract(name))
 
 
 def planner_contract(tools: list[str], layouts: list[str], api: list[str]) -> dict[str, Any]:
