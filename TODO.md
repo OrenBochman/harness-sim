@@ -62,7 +62,29 @@ long-running experiment.
 ---
 
 
+## Post migration tasks
 
+- [ ] Duplicate AST (How to solve it)
+  -  [ ] each duplicate AST wates explorations steps.
+  -  [ ] understand the problem via its own fishbone.
+    - [ ] Adjust Inference & Sampling Parameters  
+      - [ ] increase model repeat_penalty in API payload
+      - [ ] repeat_last_n: Increase the lookback window to 256 or 512 so the model penalizes repetitions across larger blocks of code or tool calls, not just the last few words
+      - [ ] Adjust temperature and min_p If your temperature is at 0.0 (greedy decoding), a deterministic model hitting a familiar state will take the exact same step forever. Raise temperature slightly to 0.2 – 0.4 and set min_p to 0.05 to allow the model to escape repetitive probability traps without hallucinating
+      - [ ] Verify stop tokens: Ensure your chat template's stop tokens (e.g., <|im_end|>, <|eot_id|>, or tool-call closing tags) are properly configured in your Modelfile/API call. Missing stop tokens often cause a model to generate its own turn and then immediately simulate the user's or tool's turn identically.    
+    - [ ] Add a Circuit Breaker to Your Harness Loop
+      - [ ] Hash recent tool calls: Store a hash of (tool_name, serialized_arguments) for the last 3–5 turns. If the current turn produces an identical hash to a previous turn, intercept it before execution.
+      - [ ]  Inject a state-change prompt: When a duplicate action is caught, append a system or tool message forcing a pivot:"System Warning: You have already executed this exact action with these arguments and received the same result. Do not repeat it. Analyze why the previous attempt did not resolve the task and try a different approach."
+      - [ ] Set a max_steps limit: Enforce a hard cap on consecutive tool-calling iterations (e.g., 10–15 steps) before yielding control back to the user
+    - [ ] Fix Context Window & History Bloat
+      - [ ] Check num_ctx truncation: Ollama defaults to a small context window (often 2048 or 4096 tokens) unless explicitly overridden in the API request (options: {"num_ctx": 32768}) or Modelfile. When the conversation exceeds num_ctx, Ollama silently drops the earliest tokens—often wiping out your system prompt and tool definitions, leaving the model to endlessly mimic the few recent turns left in its buffer.
+    - [ ] Prune redundant tool outputs: If a tool outputs massive stack traces or file dumps repeatedly, truncate older tool results in the message history (e.g., replacing them with [Output truncated for brevity]) so the attention mechanism doesn't over-attend to repetitive patterns
+  -  [ ] it would be better if the coder could have some indication of what code has been tried so it can avoid redundant attempts e.g. provide agents with feedback on duplicate AST and the demerits of wasting tokens - e.g. a trie structure with one example per AST within it. the trie could also indicate the reward for each item.
+  -  [ ] understand how current prompts under-specifies the requested code improvement...
+  -  [ ] suggest possible resolutions or refactorings
+  -  [ ] request refactor of specific code segments/lines using comments with steering
+    -  [ ] e.g. add feedback with waterfall from fuzz testing to identify where the best intervention points are given current progress
+    -  [ ] suggest improving one or two specificly related code segments possibly in two functions.
 
 - [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
   -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 
