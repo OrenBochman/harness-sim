@@ -566,7 +566,8 @@ class Solver:
             started=monotonic()
             self.tool_context.plugin('plugins:agent_role_plugin', {
                 'model': call_model, 'role': role, 'limit': limit,
-                'temperature': temperature, 'think': think}, name='active_agent_role')
+                'temperature': temperature, 'think': think,
+                'validate': form is not None}, name='active_agent_role')
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
             add_usage(usage,u)

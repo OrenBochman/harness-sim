@@ -18,3 +18,17 @@ class RolePluginTests(unittest.TestCase):
         self.assertEqual(role.role, "planner")
         self.assertEqual(role.generate("ping", seed=1)[0], "fast:ping")
         ctx.close()
+
+    def test_structured_role_rejects_invalid_response(self):
+        module = types.ModuleType("sim_trial")
+        module.generate = lambda *args, **kw: ("not json", {})
+        sys.modules["sim_trial"] = module
+        ctx = Context()
+        ctx.plugin("plugins:agent_role_plugin", {
+            "model": "fast", "role": "reviewer", "validate": True})
+        with self.assertRaises(ValueError):
+            ctx.get("agent_role_plugin").generate(
+                "review", seed=1,
+                schema={"type": "object", "required": ["outcome"],
+                        "properties": {"outcome": {"type": "string"}}})
+        ctx.close()

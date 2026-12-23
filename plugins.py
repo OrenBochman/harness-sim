@@ -33,11 +33,15 @@ class AgentRolePlugin:
         self.limit = int(options.get("limit", 560))
         self.temperature = float(options.get("temperature", .25))
         self.think = options.get("think")
+        self.validate = bool(options.get("validate", False))
 
     def generate(self, prompt: str, *, seed: int, schema=None):
         from sim_trial import generate
-        return generate(self.model, prompt, seed, self.temperature, self.limit,
-                        schema=schema, think_override=self.think)
+        answer, usage = generate(self.model, prompt, seed, self.temperature, self.limit,
+                                 schema=schema, think_override=self.think)
+        if self.validate and schema is not None:
+            parse_json_response(answer, schema)
+        return answer, usage
 
     def dispose(self) -> None:
         self.context = None
