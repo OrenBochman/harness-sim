@@ -90,6 +90,21 @@ class AgentRolePlugin:
         self.context = None
 
 
+class RolePlugin(AgentRolePlugin):
+    """Role-aware generation boundary backed by the shared role registry."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        from harness.roles import policy_for
+        role = options.get('role', 'agent')
+        policy = policy_for(role)
+        configured = dict(options)
+        configured.setdefault('limit', policy.limit)
+        configured.setdefault('temperature', policy.temperature)
+        configured.setdefault('think', policy.thinking)
+        configured.setdefault('validate', policy.structured)
+        configured.setdefault('allowed_tools', policy.tools)
+        super().__init__(context, configured)
+
+
 class BashToolPlugin:
     def __init__(self, context: Any, options: dict[str, Any]):
         self.timeout = float(options.get("timeout", 30))
@@ -429,6 +444,10 @@ def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
 
 def agent_role_plugin(context: Any, options: dict[str, Any]) -> AgentRolePlugin:
     return AgentRolePlugin(context, options)
+
+
+def role_plugin(context: Any, options: dict[str, Any]) -> RolePlugin:
+    return RolePlugin(context, options)
 
 
 def bash_tool_plugin(context: Any, options: dict[str, Any]) -> BashToolPlugin:

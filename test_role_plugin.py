@@ -6,6 +6,17 @@ from harness import Context
 
 
 class RolePluginTests(unittest.TestCase):
+    def test_role_plugin_derives_registry_defaults(self):
+        ctx = Context()
+        ctx.plugin('plugins:role_plugin', {'model': 'local', 'role': 'planner'})
+        role = ctx.get('role_plugin')
+        self.assertEqual(role.role, 'planner')
+        self.assertEqual(role.limit, 180)
+        self.assertTrue(role.think)
+        self.assertTrue(role.validate)
+        self.assertIn('fishbone', role.allowed_tools)
+        ctx.close()
+
     def test_role_metadata_and_generation_boundary(self):
         module = types.ModuleType("sim_trial")
         module.generate = lambda model, prompt, seed, temperature, limit, **kw: (

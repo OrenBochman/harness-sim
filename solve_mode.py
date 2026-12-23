@@ -580,7 +580,7 @@ class Solver:
             started=monotonic()
             role_policy = policy_for(role, limit=limit, temperature=temperature,
                                      thinking=think, structured=form is not None)
-            self.tool_context.plugin('plugins:agent_role_plugin', {
+            self.tool_context.plugin('plugins:role_plugin', {
                 'model': call_model, 'role': role, 'limit': role_policy.limit,
                 'temperature': role_policy.temperature, 'think': role_policy.thinking,
                 'validate': role_policy.structured,

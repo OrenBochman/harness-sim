@@ -18,13 +18,11 @@
   evidence, and compact-DOM adapters; focused-mode calls now use plugins.
   Fishbone and skill calls are also routed through plugins, and remaining DOM/CSS
   probes stay allowlisted.
-- [ ] **Migrate roles.** Shared `AgentRolePlugin` boundary is now used by
-  focused-mode calls, with local BAML validation for structured responses;
-  reusable role policies now centralize budgets and thinking defaults; split
-  planner, coder, tester, reviewer, and harness repair into role plugins with
-  separate contracts, budgets, and tool lists. Reviewer now uses its named
-  contract, planner uses a dynamic named contract factory, and tester uses a
-  nested test-spec contract; tool allowlists are recorded on role calls.
+- [x] **Migrate roles.** Focused-mode calls now use the role-aware
+  `RolePlugin`, which derives budgets, temperatures, thinking, structured
+  validation, and tool allowlists from the centralized role registry. Named
+  planner, tester, reviewer, and repair contracts remain explicit, and role
+  call traces record their tool allowlists.
 - [x] **Externalize runtime policy values.** `harness.runtime.yaml` now holds
   role budgets/temperatures and BAML retry values; schema validation and
   `--runtime-config` per-experiment selection are now available before enabling
