@@ -45,14 +45,20 @@ def _safe_path(path: Path) -> None:
         raise ValueError("private data paths are not allowed")
 
 
+def _safe_target(target: Path) -> None:
+    blocked = {"data", "ingest", "injest", "injesr", "wiki", "books", "references",
+               "experiments", "runs", ".git", ".harness", "node_modules", "mermaid_files"}
+    if any(part in blocked for part in target.parts):
+        raise ValueError("target is outside the harness source tree")
+
+
 def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
     """Build a unified diff deterministically from one validated edit."""
     root = Path(repo).resolve()
     target = Path(edit.file)
     if target.is_absolute() or ".." in target.parts:
         raise ValueError("edit path escapes repository")
-    if any(part in {"data", "ingest", "injest", "injesr", "wiki"} for part in target.parts):
-        raise ValueError("private data path in edit")
+    _safe_target(target)
     if target.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
         raise ValueError("unsupported harness edit file type")
     path = root / target
@@ -79,8 +85,7 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         raise ValueError('unknown harness update action')
     if target.is_absolute() or '..' in target.parts:
         raise ValueError('update target escapes repository')
-    if any(part in {'data','ingest','injest','injesr','wiki'} for part in target.parts):
-        raise ValueError('private data path in update target')
+    _safe_target(target)
     if action in {'update_plugin', 'add_plugin'}:
         if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
             raise ValueError('plugin actions must target plugins.py or harness modules')
@@ -92,8 +97,8 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
             raise ValueError('update_baml must target a contract module')
     new_path = Path(repo).resolve() / target
     if action == 'add_plugin' and not new_path.is_file():
-        if target.suffix != '.py' or not target.parts or (len(target.parts) > 1 and target.parts[0] != 'harness'):
-            raise ValueError('new plugins must be root Python modules or live under harness/')
+        if target.suffix != '.py' or not target.parts:
+            raise ValueError('new plugins must be Python modules')
         content = str(update.get('new', ''))
         if not content.strip():
             raise ValueError('new plugin content is empty')
@@ -277,8 +282,10 @@ class HarnessPatchAgent:
             path = Path(name)
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError(f"patch escapes repository: {name}")
-            if any(part in {"data", "ingest", "injest", "injesr", "wiki"} for part in path.parts):
-                raise ValueError(f"private data path in patch: {name}")
+            try:
+                _safe_target(path)
+            except ValueError as exc:
+                raise ValueError(f"unsafe harness patch target: {name}") from exc
             if path.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
                 raise ValueError(f"non-harness file in patch: {name}")
 
@@ -438,8 +445,9 @@ class HarnessImprovementLoop:
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
                   "requires a change. For update_plugin, target plugins.py or an existing module "
-                  "under harness/. For add_plugin, target plugins.py, a new root-level .py module, "
-                  "or a new .py module under harness/ (prefer harness/). If editing an "
+                  "under harness/. For add_plugin, target a relative .py module in the source tree; "
+                  "root-level and harness/ modules are preferred. Never target data, books, "
+                  "references, experiments, run output, or vendored assets. If editing an "
                   "existing file, old must match exactly once.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
