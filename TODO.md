@@ -16,9 +16,17 @@ produce a reliable parser win; historical notes remain below unchanged.
     - [ ] each should have a front-matter header with metadata and structured information.
   - Migrate tests into a test suite directory.
   - Data management and organization.
-    - [ ] Unbounded data sources. We need to list, and track these.
-    - [ ]  the We should document them and establish guidelines for managing them.
+    - [ ] Identify unbounded data sources and their size.
+    - [ ] We need to list, and track these.
+    - [ ] Create a sufficient statistics for 
+    - [ ] Provide & document a "head" operation  & "search" operation 
+    - [ ] Document these for 
     - [ ] The primary track is to collect agile sufficient statistics from these data sources.
+  - Playbook
+    - [ ] We created a play book with use cases and tool call sequences so we don't need to rediscover them repeatedly.
+    - [ ] Keep the play book updated with new use cases and tool sequences as they arise. We need to break it down into skills for the top level harnesses. (Codex, Claude, etc)
+    - [ ] Since we refactored the project structure, ensure the play book reflects the new organization and any updated tool call sequences.
+    - [ ] Document the play book and make it easily accessible as skills when local agents run incodex 
 
 
 - [x] Duplicate-AST circuit breaker: cache recent actions and ASTs, force a
