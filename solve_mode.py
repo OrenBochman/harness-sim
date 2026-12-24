@@ -605,6 +605,11 @@ class Solver:
                              source_attempt=i)
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
+            # parser_trial.request currently sends num_ctx=4096 for every Ollama call.
+            context_window = 4096
+            input_tokens = u.get('prompt_eval_count')
+            context_saturated = (isinstance(input_tokens, (int, float)) and context_window > 0
+                                 and input_tokens >= context_window * .95)
             self.orchestration.event('agent_result', role=role, model=call_model,
                              tokens=u.get('eval_count', 0), input_tokens=u.get('prompt_eval_count', 0),
                              contract_failures=u.get('contract_failures', 0), source_attempt=i)
@@ -612,7 +617,8 @@ class Solver:
             calls.append(dict(role=role,model=call_model,thinking=think,allowed_tools=list(role_policy.tools),
                               preview=prompt[:480],preview_clipped=len(prompt)>480,
                               prompt_hash=fp.digest(prompt),schema_version=2,stop=u.get('done_reason'),limit=limit,tokens=u.get('eval_count',0),input_tokens=u.get('prompt_eval_count',0),
-                              estimated_input=skills.units(prompt),remaining=session.left))
+                              estimated_input=skills.units(prompt),remaining=session.left,
+                              context_window=context_window,context_saturated=context_saturated))
             if s.config.get('hopper'):
                 self.hopper.observe(call_model, bool(answer.strip()) and (form is None or bool(unpack(answer))),
                                     monotonic()-started, switched=call_model!=model)
@@ -954,6 +960,7 @@ class Solver:
             s.report(f'#{i} · returning to coder · {issue[:70]}')
             retry_prompt=(meta.trial.TASK.split('Return only a complete fenced')[0]+
                 '\nPrevious attempt rejected: '+issue+'\nUse a different extraction algorithm. '
+                'The previous AST may repeat because the effective prompt context is saturated and Ollama may be seeing the same retained suffix despite added prompt text. Change the core grouping or traversal logic, not names, comments, or formatting. '
                 'Change how you group labels and definitions. Preserve the verified contract. '
                 'Return complete bare Python functions. No imports, Markdown or tests.\n'+
                 test_text+'\nPlan '+str(plan)[:450]+'\nStructural evidence '+json.dumps(self.structure)[:850]+
