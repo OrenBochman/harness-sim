@@ -51,6 +51,24 @@ prompt update applies on the next call without restarting the run.
 The checked-in `harness.manifest.json` is the equivalent configuration form;
 use `Context().load_manifest("harness.manifest.json")` to load it.
 
+## Codex with a local Ollama coding model
+
+The harness fixer can use Codex CLI as its coding agent while keeping Ollama as
+the local model provider. Codex runs through `scripts/private-agent`, uses a
+read-only workspace, and returns the same structured proposal that the harness
+validates and promotes. This backend is opt-in; the normal direct Ollama backend
+remains the default. Install Codex CLI and Ollama, have the Ollama service
+running with the selected model available, and install Bubblewrap (`bwrap`) for
+the private data mask.
+
+```sh
+./experiment meta --resume --harness-agent \
+  --harness-backend codex-ollama --harness-model qwen2.5-coder:7b
+```
+
+Codex's local Ollama mode uses the `--oss` interface documented by
+[Ollama's Codex integration guide](https://github.com/ollama/ollama/blob/main/docs/integrations/codex.mdx).
+
 ## Local experiment monitor
 
 [Run a trial and follow its logs](experiments/README.md) from the project root.

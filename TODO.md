@@ -144,6 +144,9 @@ fixtures must be used for development; do not inspect or process private
 - [ ] Split the dashboard into tabs for different types of metrics and controls, improving navigation and usability.
 - [ ] Add dashboard tabs to list harness improvement attempts and their outcomes, including successful and failed attempts.
 - [ ] shrinkwrap files for token economy.
+- [ ] migrate the experiment to a graph and
+- [ ] migrate journals to parquets for efficient storage and retrieval of experiment data.
+
 
 ## Current status
 

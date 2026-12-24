@@ -917,6 +917,7 @@ def run(args, monitor):
             config.update(functions=True,mode='function edits')
         if getattr(args,'harness_agent',False):
             config['harness_agent'] = True
+            config['harness_backend'] = getattr(args, 'harness_backend', 'ollama')
             config['harness_model'] = getattr(args,'harness_model',None)
             configured_model = config['harness_model']
             configured_pool = [m.strip() for m in getattr(args,'harness_models','').split(',') if m.strip()]
@@ -1034,6 +1035,7 @@ def run(args, monitor):
                         Path(__file__).resolve().parent,
                         model=config.get('harness_model'),
                         models=config.get('harness_models'),
+                        backend=config.get('harness_backend', 'ollama'),
                         threshold=config.get('harness_threshold',3),
                         thompson_half_life=config.get('thompson_half_life',30),
                         report=report)
@@ -1078,6 +1080,7 @@ def run(args, monitor):
                                 status=intervention.get('status', 'unknown'),
                                 attempt_id=intervention.get('source_attempt'),
                                 model=intervention.get('model'),
+                                backend=intervention.get('backend'),
                                 reason=intervention.get('reason'),
                                 intent=intervention.get('intent'),
                                 use_case=intervention.get('use_case'),

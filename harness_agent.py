@@ -581,9 +581,13 @@ class HarnessImprovementLoop:
 
     def __init__(self, repo: str | Path, *, model: str | None = None,
                  models: Iterable[str] | None = None, threshold: int = 3,
+                 backend: str = "ollama",
                  report: Callable[[str], None] | None = None,
                  thompson_half_life: float = 30):
         self.repo = Path(repo).resolve()
+        if backend not in {"ollama", "codex-ollama"}:
+            raise ValueError("harness backend must be ollama or codex-ollama")
+        self.backend = backend
         self.model = model
         chosen = tuple(dict.fromkeys(m for m in (models or ()) if m))
         self.models = chosen or ((model,) if model and model != "auto" else HARNESS_MODELS)
@@ -899,7 +903,14 @@ class HarnessImprovementLoop:
             "harness", prompt, self.repo / "harness.prompts.json")
         self.last_prompt = prompt
         schema = get_contract("harness_update")
-        runtime = Context.for_agent(model, contracts={"harness_update": schema}, limit=900)
+        runtime = Context( state={"repo": str(self.repo)})
+        plugin_spec = ("plugins:codex_ollama_plugin" if self.backend == "codex-ollama"
+                       else "plugins:ollama_plugin")
+        plugin_options = ({"model": model, "repo": self.repo}
+                          if self.backend == "codex-ollama" else
+                          {"model": model, "limit": 900})
+        runtime.plugin(plugin_spec, plugin_options, name="ollama_plugin")
+        runtime.plugin("plugins:baml_plugin", {"contracts": {"harness_update": schema}})
         try:
             last_error: ValueError | None = None
             for attempt in range(3):
@@ -1110,7 +1121,8 @@ class HarnessImprovementLoop:
             previous = "previous patch attempt returned no valid diff or failed validation"
         try:
             patch = self._generate(request, model, previous)
-        except (HTTPError, URLError, TimeoutError, ConnectionError, ValueError) as exc:
+        except (HTTPError, URLError, TimeoutError, ConnectionError, ValueError,
+                RuntimeError, OSError, subprocess.SubprocessError) as exc:
             self._observe_hopper(model, False, monotonic() - started, switched)
             self.retry_count[request.request_id] += 1
             if isinstance(exc, HTTPError):
@@ -1175,6 +1187,7 @@ class HarnessImprovementLoop:
                         "source_attempt": request.source_attempt,
                         "patch_id": proposal.patch_id,
                         "model": model,
+                        "backend": self.backend,
                         "fixer_prompt_version": self.last_prompt_metadata.get("prompt_version"),
                         "fixer_prompt_hash": self.last_prompt_metadata.get("prompt_hash"),
                         "intent": request.text,
@@ -1203,6 +1216,7 @@ class HarnessImprovementLoop:
             self.report(f"Harness prompt revision {prompt_role}:{prompt_version} activated next call; continuing without restart")
             return {"status": "promoted", "request_id": request.request_id,
                     "patch_id": proposal.patch_id, "patch": str(path), "model": model,
+                    "backend": self.backend,
                     "intent": request.text,
                     "use_case": self.last_update.get("use_case", request.text),
                     "activation_point": "next agent-call boundary",
@@ -1232,6 +1246,7 @@ class HarnessImprovementLoop:
                 f"{followup.request_id}; continuing without restart")
             return {"status": "integration_pending", "request_id": request.request_id,
                     "patch_id": proposal.patch_id, "patch": str(path), "model": model,
+                    "backend": self.backend,
                     "intent": request.text,
                     "use_case": self.last_update.get("use_case", request.text),
                     "activation_point": self.last_update.get("activation_point"),
@@ -1254,6 +1269,7 @@ class HarnessImprovementLoop:
         self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; checking live reload or process handoff")
         return {"status": "promoted", "request_id": request.request_id,
                 "patch_id": proposal.patch_id, "patch": str(path), "model": model,
+                "backend": self.backend,
                 "intent": request.text,
                 "use_case": self.last_update.get("use_case", request.text),
                 "activation_point": self.last_update.get("activation_point"),

@@ -122,6 +122,8 @@ def main():
     meta.add_argument('--restart-ollama',action='store_true',help='Try systemd recovery after repeated outages')
     meta.add_argument('--harness-agent',action='store_true',help='Enable checkpoint-gated harness patch proposals')
     meta.add_argument('--harness-model',help='Local model used to propose harness diffs, or auto for adaptive selection')
+    meta.add_argument('--harness-backend',choices=('ollama','codex-ollama'),default='ollama',
+                      help='Proposal agent backend; codex-ollama runs Codex with a local Ollama model')
     meta.add_argument('--harness-models',default='qwen3.5:9b,robit/ornith:9b,qwen2.5-coder:7b,gemma4:e4b,qwen3.5:4b,qwen2.5-coder:1.5b,codegemma:2b',
                       help='Comma-separated adaptive harness model pool')
     meta.add_argument('--harness-threshold',type=int,default=None,

@@ -1,8 +1,10 @@
 """Built-in plugins for the lightweight harness API."""
 from __future__ import annotations
 import logging
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 import time
 import json
 from typing import Any
@@ -21,6 +23,51 @@ class OllamaPlugin:
         return generate(self.model, prompt, kwargs.pop("seed", 0),
                         kwargs.pop("temperature", self.temperature),
                         limit=kwargs.pop("limit", self.limit), **kwargs)
+
+    def dispose(self) -> None:
+        self.context = None
+
+
+class CodexOllamaPlugin:
+    """Run Codex CLI as a read-only coding agent backed by local Ollama."""
+    def __init__(self, context: Any, options: dict[str, Any]):
+        self.context = context
+        self.model = str(options.get("model", "qwen2.5-coder:7b"))
+        self.repo = Path(options.get("repo", Path(__file__).resolve().parent)).resolve()
+        self.timeout = max(1.0, float(options.get("timeout", 600)))
+        self.wrapper = Path(options.get(
+            "private_agent", self.repo / "scripts" / "private-agent")).resolve()
+
+    def generate(self, prompt: str, **kwargs: Any) -> tuple[str, dict[str, Any]]:
+        if not self.wrapper.is_file():
+            raise RuntimeError("Codex Ollama requires scripts/private-agent and bubblewrap")
+        if not self.model or any(ch.isspace() for ch in self.model):
+            raise ValueError("Codex Ollama model must be one model name")
+        with tempfile.TemporaryDirectory(prefix="codex-ollama-") as output_dir:
+            reply = Path(output_dir) / "reply.txt"
+            command = [str(self.wrapper), "codex", "exec", "--oss", "--model",
+                       self.model, "--json", "--ephemeral", "--sandbox", "read-only",
+                       "--skip-git-repo-check", "-o", str(reply), "-"]
+            run = subprocess.run(
+                command, cwd=self.repo, input=prompt, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=kwargs.pop("timeout", self.timeout), check=True,
+                env={**os.environ, "CODEX_OSS_BASE_URL": "http://127.0.0.1:11434/v1"})
+            if not reply.is_file():
+                raise RuntimeError("Codex Ollama completed without writing a response")
+            answer = reply.read_text(encoding="utf-8").strip()
+            usage: dict[str, Any] = {}
+            for line in run.stdout.splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if event.get("type") == "turn.completed":
+                    stats = event.get("usage") or {}
+                    for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
+                        if stats.get(key) is not None:
+                            usage[key] = usage.get(key, 0) + stats[key]
+            return answer, usage
 
     def dispose(self) -> None:
         self.context = None
@@ -464,6 +511,10 @@ class OrchestrationPlugin:
 
 def ollama_plugin(context: Any, options: dict[str, Any]) -> OllamaPlugin:
     return OllamaPlugin(context, options)
+
+
+def codex_ollama_plugin(context: Any, options: dict[str, Any]) -> CodexOllamaPlugin:
+    return CodexOllamaPlugin(context, options)
 
 
 def agent_role_plugin(context: Any, options: dict[str, Any]) -> AgentRolePlugin:

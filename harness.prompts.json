@@ -1,4 +1,9 @@
 {
   "schema_version": 1,
-  "roles": {}
+  "roles": {
+    "coder": {
+      "text": "When editing a definition, split the work into two distinct steps: first establish the definition boundary (what is in scope), then apply the edit within that boundary. Do not conflate boundary-setting with content changes. When a single hypothesis is supported by multiple distinct lines of evidence, split it into two separate hypotheses—one per evidence stream—so each can be tested independently. Before making any edit, explicitly state the hypothesis and the specific evidence that supports it. If the evidence is insufficient to support the hypothesis, do not edit—instead, identify what additional evidence is needed and propose a targeted experiment to gather it.",
+      "version": "e56631f358069da391a1"
+    }
+  }
 }
