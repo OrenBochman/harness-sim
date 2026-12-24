@@ -82,8 +82,6 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
     if action in {'update_plugin', 'add_plugin'}:
         if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
             raise ValueError('plugin actions must target plugins.py or harness modules')
-        if action == 'add_plugin' and 'plugin' not in str(update.get('new', '')).lower():
-            raise ValueError('add_plugin must add a plugin registration or implementation')
     elif action == 'update_config':
         if target.name not in {'harness.runtime.yaml', 'harness.runtime.yml'}:
             raise ValueError('update_config must target harness.runtime.yaml')
@@ -378,6 +376,7 @@ class HarnessImprovementLoop:
         self.handled: set[str] = set()
         self.retry_after: dict[str, int] = {}
         self.retry_count: Counter[str] = Counter()
+        self.last_failure: dict[str, str] = {}
         self.max_retries = 5
         self._hopper_state_path: Path | None = None
         self._hopper_observations = 0
@@ -436,7 +435,10 @@ class HarnessImprovementLoop:
                   "Do not return Markdown or a diff. "
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
-                  "requires a change.\n\nREQUEST: " + request.text +
+                  "requires a change. For update_plugin, target plugins.py or an existing module "
+                  "under harness/. For add_plugin, target plugins.py or a new .py module under "
+                  "harness/; never create a new module at the repository root. If editing an "
+                  "existing file, old must match exactly once.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
                    "\nUse a different repair strategy; do not repeat the failed response." if retry_reason else "") +
@@ -486,6 +488,33 @@ class HarnessImprovementLoop:
         with path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(message, sort_keys=True) + "\n")
 
+    @staticmethod
+    def _recent_failure(sim_path: str | Path | None, request_id: str) -> str:
+        if sim_path is None:
+            return ""
+        path = Path(sim_path)
+        if path.is_symlink() or not path.is_file():
+            return ""
+        try:
+            with path.open("rb") as stream:
+                stream.seek(0, 2)
+                size = stream.tell()
+                stream.seek(max(0, size - 262144))
+                lines = stream.read().decode("utf-8", "replace").splitlines()
+        except OSError:
+            return ""
+        for line in reversed(lines):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            if (row.get("kind") == "harness_to_harness_retry"
+                    and row.get("request_id") == request_id):
+                return str(row.get("reason", ""))[:500]
+        return ""
+
     def run(self, scores_path: str | Path, *, checkpoint: bool = False,
             block: int = 0, sim_path: str | Path | None = None) -> dict[str, Any]:
         if not checkpoint:
@@ -507,8 +536,9 @@ class HarnessImprovementLoop:
         model = self.hopper.choose(self.models, current=self.current_model)
         switched = previous_model is not None and model != previous_model
         self.current_model = model
-        previous = ""
-        if self.retry_count[request.request_id]:
+        previous = (self.last_failure.get(request.request_id)
+                    or self._recent_failure(sim_path, request.request_id))
+        if self.retry_count[request.request_id] and not previous:
             previous = "previous patch attempt returned no valid diff or failed validation"
         try:
             patch = self._generate(request, model, previous)
@@ -521,6 +551,7 @@ class HarnessImprovementLoop:
                 reason += ": " + detail
             if isinstance(exc, HTTPError):
                 reason += f" {exc.code}"
+            self.last_failure[request.request_id] = reason
             self.retry_after[request.request_id] = block + 1
             self._retry_message(sim_path, request, reason, block)
             self.report(f"Harness model {model} failed ({reason}); retrying next block")
@@ -532,6 +563,7 @@ class HarnessImprovementLoop:
             self._observe_hopper(model, False, monotonic() - started, switched)
             self.retry_count[request.request_id] += 1
             reason = "model returned no unified diff"
+            self.last_failure[request.request_id] = reason
             self.retry_after[request.request_id] = block + 1
             self._retry_message(sim_path, request, reason, block)
             self.report(f"Harness repair deferred for {request.request_id} via {model}; retrying next block")
@@ -547,6 +579,7 @@ class HarnessImprovementLoop:
             self.report(f"Harness patch rejected for {request.request_id} via {model}: {exc}")
             self.retry_count[request.request_id] += 1
             reason = str(exc)
+            self.last_failure[request.request_id] = reason
             self.retry_after[request.request_id] = block + 1
             self._retry_message(sim_path, request, reason, block)
             self.report(f"Harness repair deferred for {request.request_id} via {model}; retrying next block")
@@ -556,6 +589,7 @@ class HarnessImprovementLoop:
                     "seconds": round(monotonic() - started, 4)}
         self._observe_hopper(model, True, monotonic() - started, switched)
         self.handled.add(request.request_id)
+        self.last_failure.pop(request.request_id, None)
         self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; resume required")
         return {"status": "promoted", "request_id": request.request_id,
                 "patch_id": proposal.patch_id, "patch": str(path), "model": model,
