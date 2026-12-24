@@ -42,7 +42,9 @@ HARNESS_MODELS = (
 
 
 def _safe_path(path: Path) -> None:
-    if any(part in {"data", "ingest", "injest", "injesr", "wiki"} for part in path.parts):
+    blocked = {"data", "ingest", "injest", "injesr", "wiki"}
+    if (any(part in blocked for part in path.parts)
+            or any(part in blocked for part in path.resolve().parts)):
         raise ValueError("private data paths are not allowed")
 
 
@@ -51,6 +53,30 @@ def _safe_target(target: Path) -> None:
                "experiments", "runs", ".git", ".harness", "node_modules", "mermaid_files"}
     if any(part in blocked for part in target.parts):
         raise ValueError("target is outside the harness source tree")
+    if any(part in {"test", "tests", "testing"} for part in target.parts) or (
+            target.name.startswith("test_") or target.name.endswith("_test.py")):
+        raise ValueError("harness repairs cannot modify test files")
+    allowed_root_files = {
+        "meta_trial.py", "solve_mode.py", "hopper.py", "dashboard.py",
+        "plugins.py", "harness_agent.py", "baml_contracts.py", "plan_contract.py",
+        "harness.runtime.yaml", "harness.runtime.yml",
+    }
+    if len(target.parts) == 1 and target.name not in allowed_root_files:
+        raise ValueError("target is outside the approved harness repair scope")
+    if target.parts and target.parts[0] == "harness":
+        if len(target.parts) != 2 or target.suffix != ".py":
+            raise ValueError("harness package targets must be Python modules directly under harness/")
+    elif len(target.parts) != 1:
+        raise ValueError("target is outside the approved harness repair scope")
+
+
+def _reject_symlink_path(root: Path, relative: Path) -> None:
+    """Reject symlinks in a repository-relative target path."""
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("symlinked harness targets are not allowed")
 
 
 def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
@@ -63,6 +89,7 @@ def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
     if target.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
         raise ValueError("unsupported harness edit file type")
     path = root / target
+    _reject_symlink_path(root, target)
     if not path.is_file():
         raise ValueError("edit target does not exist")
     source = path.read_text()
@@ -110,6 +137,7 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
             raise ValueError('add_plugin requires a usable module name')
         target = Path('harness') / f'{stem}.py'
     new_path = repo_root / target
+    _reject_symlink_path(repo_root, target)
     if action == 'add_plugin' and not new_path.is_file():
         if target.suffix != '.py':
             raise ValueError('new plugins must be Python modules')
@@ -195,6 +223,8 @@ def collect_requests(path: str | Path) -> list[HarnessRequest]:
     """Collect and aggregate harness complaints from an experiment ledger."""
     path = Path(path)
     _safe_path(path)
+    if path.is_symlink():
+        raise ValueError("request ledger must not be a symlink")
     found: dict[str, HarnessRequest] = {}
     counts: Counter[str] = Counter()
     for line in path.read_text(errors="replace").splitlines():
@@ -287,6 +317,19 @@ class HarnessPatchAgent:
         _safe_path(self.store)
         self.store.mkdir(parents=True, exist_ok=True)
         self.test_command = test_command
+        self._checked: dict[str, str] = {}
+
+    def _source_signature(self, proposal: PatchProposal) -> str:
+        digest = hashlib.sha256(proposal.patch.encode())
+        for name in sorted(self._files(proposal.patch)):
+            path = self.repo / name
+            _reject_symlink_path(self.repo, Path(name))
+            digest.update(name.encode())
+            if path.is_file():
+                digest.update(path.read_bytes())
+            else:
+                digest.update(b"<missing>")
+        return digest.hexdigest()
 
     @staticmethod
     def _files(patch: str) -> list[str]:
@@ -310,11 +353,13 @@ class HarnessPatchAgent:
                 raise ValueError(f"unsafe harness patch target: {name}") from exc
             if path.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
                 raise ValueError(f"non-harness file in patch: {name}")
+            _reject_symlink_path(self.repo, path)
 
     def _copy_for_check(self) -> Path:
         temp = Path(tempfile.mkdtemp(prefix="harness-patch-"))
-        shutil.copytree(self.repo, temp / "repo", ignore=shutil.ignore_patterns(
-            ".git", "data", "__pycache__", ".harness", "runs"))
+        shutil.copytree(self.repo, temp / "repo", symlinks=True,
+                        ignore=shutil.ignore_patterns(
+                            ".git", "data", "__pycache__", ".harness", "runs"))
         return temp / "repo"
 
     def check(self, proposal: PatchProposal) -> tuple[bool, str]:
@@ -356,6 +401,7 @@ class HarnessPatchAgent:
                     if len(failed) > 8:
                         detail += f"; plus {len(failed)-8} more"
                 return False, detail
+            self._checked[proposal.patch_id] = self._source_signature(proposal)
             return True, output[-2000:]
         finally:
             shutil.rmtree(work.parent, ignore_errors=True)
@@ -387,6 +433,14 @@ class HarnessPatchAgent:
         if not ok:
             self.save_rejection(proposal, detail)
             raise RuntimeError(f"patch rejected: {detail}")
+        return self.apply_checked(proposal)
+
+    def apply_checked(self, proposal: PatchProposal) -> Path:
+        """Apply a proposal already checked by this agent without testing twice."""
+        self.validate_scope(proposal.patch)
+        signature = self._checked.pop(proposal.patch_id, None)
+        if signature is None or signature != self._source_signature(proposal):
+            raise RuntimeError("proposal has no current successful isolated validation")
         patch_file = self.save(proposal)
         applied = subprocess.run(["git", "apply", str(patch_file)], cwd=self.repo,
                                  capture_output=True, text=True)
@@ -450,6 +504,9 @@ class HarnessImprovementLoop:
 
     def _load_hopper_state(self, scores_path: str | Path) -> None:
         path = Path(scores_path).resolve().parent / "hopper-state.json"
+        if path.is_symlink():
+            self.report("Hopper state is a symlink; starting with fresh policy state")
+            return
         if self._hopper_state_path == path:
             return
         self._hopper_state_path = path
@@ -479,6 +536,7 @@ class HarnessImprovementLoop:
         parts = []
         for name in names:
             path = self.repo / name
+            _reject_symlink_path(self.repo, Path(name))
             if path.is_file():
                 # Keep the patch prompt small enough for 8 GB models. The
                 # repair agent needs interfaces and nearby logic, not entire
@@ -557,8 +615,51 @@ class HarnessImprovementLoop:
             "model": request.model,
         }
         path = Path(sim_path)
-        with path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(message, sort_keys=True) + "\n")
+        try:
+            _safe_path(path)
+            if path.is_symlink():
+                raise ValueError("simulation log must not be a symlink")
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(message, sort_keys=True) + "\n")
+        except (OSError, ValueError) as exc:
+            self.report(f"Could not persist harness retry state: {exc}")
+
+    def _restore_retry_state(self, sim_path: str | Path | None) -> None:
+        """Restore retry counts after restart from the bounded runtime log tail."""
+        if sim_path is None:
+            return
+        path = Path(sim_path)
+        if path.is_symlink() or not path.is_file():
+            return
+        try:
+            with path.open("rb") as stream:
+                stream.seek(0, 2)
+                size = stream.tell()
+                stream.seek(max(0, size - 1_048_576))
+                lines = stream.read().decode("utf-8", "replace").splitlines()
+        except OSError:
+            return
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            request_id = str(row.get("request_id", ""))
+            if not request_id:
+                continue
+            if row.get("kind") == "harness_to_harness_retry":
+                try:
+                    self.retry_count[request_id] = max(
+                        self.retry_count[request_id], int(row.get("retry", 0)))
+                    self.retry_after[request_id] = max(
+                        self.retry_after.get(request_id, 0), int(row.get("next_block", 0)))
+                except (TypeError, ValueError):
+                    continue
+                self.last_failure[request_id] = str(row.get("reason", ""))[:500]
+            elif row.get("kind") == "harness_to_harness_promoted":
+                self.handled.add(request_id)
 
     @staticmethod
     def _recent_failure(sim_path: str | Path | None, request_id: str) -> str:
@@ -591,6 +692,7 @@ class HarnessImprovementLoop:
             block: int = 0, sim_path: str | Path | None = None) -> dict[str, Any]:
         if not checkpoint:
             return {"status": "waiting", "restart_required": False, "seconds": 0.0}
+        self._restore_retry_state(sim_path)
         self._load_hopper_state(scores_path)
         requests = sorted(collect_requests(scores_path), key=lambda r: (-r.count, str(r.source_attempt)))
         request = next((r for r in requests
@@ -664,6 +766,21 @@ class HarnessImprovementLoop:
         self._observe_hopper(model, True, monotonic() - started, switched)
         self.handled.add(request.request_id)
         self.last_failure.pop(request.request_id, None)
+        if sim_path is not None:
+            path = Path(sim_path)
+            try:
+                _safe_path(path)
+                if path.is_symlink():
+                    raise ValueError("simulation log must not be a symlink")
+                with path.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps({
+                        "kind": "harness_to_harness_promoted",
+                        "request_id": request.request_id,
+                        "patch_id": proposal.patch_id,
+                        "model": model,
+                    }, sort_keys=True) + "\n")
+            except (OSError, ValueError) as exc:
+                self.report(f"Could not persist harness promotion state: {exc}")
         self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; resume required")
         return {"status": "promoted", "request_id": request.request_id,
                 "patch_id": proposal.patch_id, "patch": str(path), "model": model,

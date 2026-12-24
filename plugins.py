@@ -313,7 +313,9 @@ class RepairSafetyPlugin:
         # The patch agent applies only after its isolated copy passes the test.
         episode.transition('canary', detail='isolated validation passed')
         try:
-            path = self.agent.promote(proposal)
+            apply_checked = getattr(self.agent, 'apply_checked', None)
+            path = (apply_checked(proposal) if callable(apply_checked)
+                    else self.agent.promote(proposal))
         except Exception as exc:
             episode.transition('rollback', reason=str(exc)[:500])
             raise
