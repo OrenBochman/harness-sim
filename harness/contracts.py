@@ -48,7 +48,8 @@ CONTRACTS: dict[str, dict[str, Any]] = {
         {"kind": string(80), "request": string(2000),
          "priority": {"type": "string", "minLength": 1, "maxLength": 20}}),
     "harness_update": _object(
-        ["action", "target", "old", "new", "reason"],
+        ["action", "target", "old", "new", "reason", "use_case",
+         "activation_point", "expected_effect", "replay_check"],
         {"action": {"type": "string", "minLength": 1, "maxLength": 40,
                     "description": "Use add_plugin only when new contains a complete valid Python module with a top-level function/class or named plugin registration. Implement the requested behavior; do not leave stubs, pass, NotImplementedError, or identity behavior. Imports alone do not implement a plugin. Use update_config for YAML configuration.",
                     "enum": ["update_plugin", "add_plugin", "update_config",
@@ -59,7 +60,12 @@ CONTRACTS: dict[str, dict[str, Any]] = {
                  "description": "For existing files, copy an exact unique source snippet. For add_plugin, leave empty."},
          "new": {"type": "string", "maxLength": 12000,
                  "description": "For add_plugin, provide Python source only, without Markdown fences or explanation. Otherwise provide the exact replacement snippet."},
-         "reason": string(1000)}),
+         "reason": {"type": "string", "minLength": 1, "maxLength": 1000,
+                    "description": "Explain why this edit addresses the root cause and how prior attempt evidence affects the choice."},
+         "use_case": string(1000),
+         "activation_point": string(500),
+         "expected_effect": string(1000),
+         "replay_check": string(1000)}),
 }
 
 

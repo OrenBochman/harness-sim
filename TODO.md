@@ -8,6 +8,19 @@ produce a reliable parser win; historical notes remain below unchanged.
 
 ### P0 — unblock reliable progress
 
+- Cleanup
+  - Documentation
+    - [ ] consolidate the todos into this one file.
+    - [ ] migrate the documentation to a dedicated documentation file or directory.
+    - [ ] start with a overview of the documentation structure with links
+    - [ ] each should have a front-matter header with metadata and structured information.
+  - Migrate tests into a test suite directory.
+  - Data management and organization.
+    - [ ] Unbounded data sources. We need to list, and track these.
+    - [ ]  the We should document them and establish guidelines for managing them.
+    - [ ] The primary track is to collect agile sufficient statistics from these data sources.
+
+
 - [x] Duplicate-AST circuit breaker: cache recent actions and ASTs, force a
   state-changing prompt after repeats, and cap uninformative turns.
 - [x] Release gate: run the synthetic compatibility suite and one short
@@ -23,6 +36,12 @@ produce a reliable parser win; historical notes remain below unchanged.
   a saved focus-model pin; plain resume keeps the saved roster.
 
 ### P1 — make learning change a decision
+
+- [ ] Complete harness intervention lifecycle: validate plugin activation and the
+  original requester replay at the live call site, then record per-case outcomes
+  and enforce continue, follow-up, or rollback decisions. See
+  [HARNESS_IMPROVEMENT_SPRINT.md](HARNESS_IMPROVEMENT_SPRINT.md) for the ordered
+  implementation and acceptance criteria.
 
 - [x] Separate coder learning from harness learning with distinct agents,
   rewards, ledgers, and rollback decisions. Coder attempts now append to
@@ -67,7 +86,7 @@ produce a reliable parser win; historical notes remain below unchanged.
 - [ ] SIM adapters for Ollama, Codex CLI, VS Code, and DeepSeek.
 - [ ] Authoring card UI and steering/version history.
 
-## Backlog 
+## Backlog
 
 ### Environment Refactoring
 - [ ] refactor env
@@ -94,34 +113,34 @@ produce a reliable parser win; historical notes remain below unchanged.
 ### Betty-Boop: Contextual Bandit for Optimizing Agent Contexts
 
 - [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
-  -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 
+  -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP.
   -  [ ] This is tabular and so could benefit from linear function approximation to support generalization across tasks and resources.
-  -  [ ] Resources can be skill, last sim, error message, probe response. 
+  -  [ ] Resources can be skill, last sim, error message, probe response.
   -  [ ] Task similarity should be considered when generalizing across tasks and resources.
   -  [ ] There is a cost for input but it should be a soft constraint so long as we have enough output token for the agent.
   -  [ ] We should have a variables for remaining context and check it against the expected token needed to complete.
   -  [ ] TODO: I made this up so let me know if there is prior art that I should be aware of.
 
 
-- [ ] I think we must make the project much more agent friendly 
-    1. [ ] change the architecture so as to reduce token consumption. 
+- [ ] I think we must make the project much more agent friendly
+    1. [ ] change the architecture so as to reduce token consumption.
     2. [ ] introduce an execution entry point that agents can investigate from.
-    3. [ ] support conditional loading via inspection of header metadata  -- i.e. support a grep "---\n\n*\n\n---" pattern to extract and evaluate header to determine if the content should be loaded 
+    3. [ ] support conditional loading via inspection of header metadata  -- i.e. support a grep "---\n\n*\n\n---" pattern to extract and evaluate header to determine if the content should be loaded
     3. ~~[ ] create a unified interface for the agents and a parent class.~~ *(Context and RolePlugin provide this boundary.)*
     4. ~~[ ] implement BAML (boundary-aware markup language) to ensure LLM output conforms to requested boundaries.~~ *(implemented in the runtime migration)*
     5. ~~[ ] structure reusable RL components to support swapping out their algorithms and policies easily.~~ *(the shared policy boundary is implemented; richer RL remains P2)*
     6. Context engineering This is a hard requirements for paid agents but a preferred practice for unpaid agents as well.
-    6. [ ] many long running processes (like SIM message generation) create unbounded token streams. As such they should be excluded from flooding into LLM context. Yet they contain valuable information that may be needed later for debugging, evaluation or policy learning. Thus such information must be hidden and accessed via metered "tooling". (sampling, filtering, search, summarization, compacting, CoreSet creation.) 
+    6. [ ] many long running processes (like SIM message generation) create unbounded token streams. As such they should be excluded from flooding into LLM context. Yet they contain valuable information that may be needed later for debugging, evaluation or policy learning. Thus such information must be hidden and accessed via metered "tooling". (sampling, filtering, search, summarization, compacting, CoreSet creation.)
     7. [ ] Where there are both paid and unpaid LLM in the system, we require that unbounded information streams not be inaccessible to paid agents, they should be preprocessed by a local unpaid model and the resulting token bounded summary be made available to the paid agents. This can include up to three samples - if requested for the purpose of generating code to access/process it.
 
-- [ ] We should support agent specialization. 
+- [ ] We should support agent specialization.
     1. [ ] Lets start by adding rl-glue like interface support for our agents and harness.
         1. [ ] Add rl-glue as a dependency and ensure it is properly integrated into the project.
         2. [ ] Refactor the agents with the necessary hooks and interfaces to connect our agents to the rl-glue framework.
         3. [ ] Extend BaselineAgent with LLM-based decision making capabilities.
-        
+
     2. [ ] Steering: it can read user input access chat history compact it. Route the relevant information to the appropriate agents or components for further processing, and monitor their SIM messages and update the user as to the current state and progress regarding their steering recommendations.
-       - [ ] the gains in harness improvement compound over time by responding to feedback. 
+       - [ ] the gains in harness improvement compound over time by responding to feedback.
        - Agents are often unable to perform the requested actions with the given state (i.e. they see incomplete or limited context.)
       If they raise an issue the harness improvement agent should respond to remedy the situation.
          by providing additional context, guidance, or corrective actions to enable the agent to successfully perform the requested actions.
@@ -206,7 +225,7 @@ produce a reliable parser win; historical notes remain below unchanged.
 
 The archived checklists above are intentionally retained. Items marked with
 strike-through are obsolete duplicates, not deleted history.
-    
+
 ## Runtime migration — completed
 
 - [x] **Create the plugin runtime foundation.** `Context`, lifecycle handles,

@@ -122,6 +122,98 @@ index 9c4f4f1..f4d9d1c 100644
             self.assertEqual(loop.run(scores, checkpoint=True, block=4, sim_path=sim)["status"], "no_action")
             self.assertEqual(loop.retry_after[json.loads(sim.read_text())["request_id"]], 5)
 
+    def test_promoted_issue_reopens_when_the_request_recurs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            (root / "harness.py").write_text("VALUE = 1\n")
+            scores = root / "scores.jsonl"
+            request_text = "wire text validator into the caller"
+            rows = [{"id": i, "harness_requests": [{"text": request_text}]}
+                    for i in range(1, 4)]
+            scores.write_text("\n".join(json.dumps(row) for row in rows))
+            request = collect_requests(scores)[0]
+            sim = root / "sim.jsonl"
+            sim.write_text(json.dumps({
+                "kind": "harness_to_harness_promoted",
+                "request_id": request.request_id,
+                "patch_id": "prior-patch",
+                "request_count": 2,
+            }) + "\n")
+            loop = HarnessImprovementLoop(root, model="toy", threshold=2)
+            loop.agent.test_command = ("python", "-c", "pass")
+            seen = {}
+            def generate(req, model=None, retry_reason=""):
+                seen["reason"] = retry_reason
+                return """diff --git a/harness.py b/harness.py
+--- a/harness.py
++++ b/harness.py
+@@ -1 +1 @@
+-VALUE = 1
++VALUE = 2
+"""
+            loop._generate = generate
+            # The new request occurrence should open a follow-up attempt.
+            result = loop.run(scores, checkpoint=True, block=8, sim_path=sim)
+            self.assertEqual(result["status"], "promoted")
+            self.assertIn("did not resolve", seen["reason"])
+            self.assertEqual((root / "harness.py").read_text(), "VALUE = 2\n")
+
+    def test_fixer_history_is_scoped_to_the_same_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sim = root / "sim.jsonl"
+            ledger = root / "harness-learning.jsonl"
+            sim.write_text("", encoding="utf-8")
+            ledger.write_text("\n".join(json.dumps(row) for row in (
+                {"role": "harness", "event": "intervention", "request_id": "r1",
+                 "status": "promoted", "patch_id": "p1", "replay_missed": ["case-a"]},
+                {"role": "harness", "event": "intervention", "request_id": "r2",
+                 "status": "promoted", "patch_id": "p2"},
+                {"role": "coder", "event": "intervention", "request_id": "r1",
+                 "status": "promoted", "patch_id": "p3"},
+            )) + "\n", encoding="utf-8")
+            loop = HarnessImprovementLoop(root, model="toy")
+            history = loop._load_intervention_history(sim, "r1")
+            self.assertIn("p1", history)
+            self.assertIn("case-a", history)
+            self.assertNotIn("p2", history)
+            self.assertNotIn("p3", history)
+
+    def test_orphan_plugin_queues_integration_and_keeps_loop_available(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            (root / "harness").mkdir(parents=True)
+            (root / "solve_mode.py").write_text("VALUE = 1\n")
+            scores = root / "scores.jsonl"
+            text = "provide a text-structure validation tool"
+            scores.write_text("\n".join(json.dumps({
+                "id": i, "harness_requests": [{"text": text}]}) for i in range(2)) + "\n")
+            sim = root / "sim.jsonl"
+            loop = HarnessImprovementLoop(root, model="toy", threshold=2)
+            loop.agent.test_command = ("python", "-c", "pass")
+            plugin_patch = ("--- /dev/null\n+++ b/harness/example_plugin.py\n"
+                            "@@ -0,0 +1,3 @@\n"
+                            "+class Plugin:\n"
+                            "+    def run(self, value): return value + 1\n"
+                            "+def example_plugin(context, options): return Plugin()\n")
+            integration_patch = ("--- a/solve_mode.py\n+++ b/solve_mode.py\n"
+                                 "@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n")
+            patches = iter((plugin_patch, integration_patch))
+            loop._generate = lambda *args: next(patches)
+            first = loop.run(scores, checkpoint=True, block=3, sim_path=sim)
+            self.assertEqual(first["status"], "integration_pending")
+            self.assertFalse(first["restart_required"])
+            queued = json.loads(sim.read_text().splitlines()[-1])
+            self.assertEqual(queued["kind"], "harness_to_harness_followup")
+            self.assertEqual(queued["parent_request_id"], first["request_id"])
+            self.assertIn("active solver call site", queued["request"])
+            second = loop.run(scores, checkpoint=True, block=4, sim_path=sim)
+            self.assertEqual(second["status"], "promoted")
+            self.assertEqual(second["request_kind"], "integration_followup")
+            self.assertEqual(second["parent_request_id"], first["request_id"])
+            self.assertEqual(second["files"], ["solve_mode.py"])
+
     def test_harness_model_error_is_retryable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"

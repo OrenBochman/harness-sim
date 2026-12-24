@@ -5,6 +5,7 @@ import importlib
 import json
 from pathlib import Path
 import inspect
+import sys
 from typing import Any, Callable
 
 
@@ -23,8 +24,11 @@ class PluginContext:
         disposer = getattr(self.value, "dispose", None) or getattr(self.value, "close", None)
         if callable(disposer):
             disposer()
-        self.context._plugins.pop(self.name, None)
-        self.context._handles.pop(self.name, None)
+        # A newer handle may already have replaced this one. Disposing the old
+        # instance must not remove the replacement from the live context.
+        if self.context._handles.get(self.name) is self:
+            self.context._plugins.pop(self.name, None)
+            self.context._handles.pop(self.name, None)
 
     def __enter__(self) -> Any:
         return self.value
@@ -60,16 +64,31 @@ class Context:
     def plugin(self, spec: str, options: dict[str, Any] | None = None,
                *, name: str | None = None) -> PluginContext:
         """Load a ``module:function`` plugin and hot-swap an existing name."""
+        return self._mount(spec, options, name=name, reload_module=False)
+
+    def hot_swap(self, spec: str, options: dict[str, Any] | None = None,
+                 *, name: str | None = None) -> PluginContext:
+        """Reload and replace one plugin without dropping the current instance first.
+
+        A candidate factory is resolved and constructed before the current
+        handle is disposed. If import or construction fails, the old plugin
+        remains registered and usable.
+        """
+        return self._mount(spec, options, name=name, reload_module=True)
+
+    def _mount(self, spec: str, options: dict[str, Any] | None, *,
+               name: str | None, reload_module: bool) -> PluginContext:
         if not isinstance(spec, str) or spec.count(":") != 1:
             raise ValueError("plugin must be a module:function string")
         module_name, function_name = spec.split(":")
         if not module_name or not function_name:
             raise ValueError("plugin must be a module:function string")
-        factory: Callable[..., Any] = getattr(importlib.import_module(module_name), function_name)
+        importlib.invalidate_caches()
+        module = importlib.import_module(module_name)
+        if reload_module and module_name in sys.modules:
+            module = importlib.reload(module)
+        factory: Callable[..., Any] = getattr(module, function_name)
         plugin_name = name or function_name
-        old = self._handles.get(plugin_name)
-        if old is not None:
-            old.dispose()
         options = dict(options or {})
         # Select the supported calling convention without catching a
         # TypeError raised *inside* a plugin factory.
@@ -84,8 +103,13 @@ class Context:
         else:
             value = factory()
         handle = PluginContext(self, plugin_name, value)
+        old = self._handles.get(plugin_name)
+        # Publish the replacement first. The old disposer can then safely
+        # unwind its own effects without removing the new registration.
         self._plugins[plugin_name] = value
         self._handles[plugin_name] = handle
+        if old is not None:
+            old.dispose()
         return handle
 
     def close(self) -> None:

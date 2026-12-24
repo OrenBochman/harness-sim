@@ -16,6 +16,21 @@ import structural
 
 
 class TestSolve(unittest.TestCase):
+    def test_live_solver_rebinds_compatible_reloaded_class(self):
+        live = object.__new__(solve_mode.Solver)
+        reloaded = type('ReloadedSolver', (), {})
+        module = type('Module', (), {'Solver': reloaded})()
+        with patch.object(solve_mode.importlib, 'reload', return_value=module):
+            loaded, detail = live.hot_reload_from_patch(['solve_mode.py'])
+        self.assertTrue(loaded, detail)
+        self.assertIs(type(live), reloaded)
+
+    def test_live_solver_refuses_patch_without_solver_module(self):
+        live = object.__new__(solve_mode.Solver)
+        loaded, detail = live.hot_reload_from_patch(['plugins.py'])
+        self.assertFalse(loaded)
+        self.assertIn('did not change solve_mode.py', detail)
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

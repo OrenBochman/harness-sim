@@ -205,6 +205,7 @@ class HarnessRequest:
     count: int = 1
     request_id: str = ""
     kind: str = "harness_request"
+    parent_request_id: str | None = None
 
 
 def _key(text: str) -> str:
@@ -344,6 +345,7 @@ class HarnessPatchAgent:
         self.test_command = test_command
         self._checked: dict[str, str] = {}
         self._baseline_test_result: tuple[int, set[str]] | None = None
+        self.last_validation: dict[str, str] = {}
 
     def _source_signature(self, proposal: PatchProposal) -> str:
         digest = hashlib.sha256(proposal.patch.encode())
@@ -492,6 +494,10 @@ class HarnessPatchAgent:
 
     def promote(self, proposal: PatchProposal) -> Path:
         ok, detail = self.check(proposal)
+        self.last_validation = {
+            "status": "passed" if ok else "failed",
+            "detail": detail[-2000:],
+        }
         if not ok:
             self.save_rejection(proposal, detail)
             raise RuntimeError(f"patch rejected: {detail}")
@@ -560,6 +566,9 @@ class HarnessImprovementLoop:
         self.retry_after: dict[str, int] = {}
         self.retry_count: Counter[str] = Counter()
         self.last_failure: dict[str, str] = {}
+        self.promoted_request_counts: dict[str, int] = {}
+        self.intervention_history: str = ""
+        self.pending_followups: dict[str, HarnessRequest] = {}
         self.max_retries = 5
         self._hopper_state_path: Path | None = None
         self._hopper_observations = 0
@@ -613,10 +622,23 @@ class HarnessImprovementLoop:
             parts.append("\n# REAL EXISTING PLUGIN EXAMPLE\n" + sample[:1500])
 
         context_source = read("harness/context.py")
-        method_start = context_source.find("    def plugin(")
+        method_start = context_source.find("    def hot_swap(")
         method_end = context_source.find("\n    def close(", method_start)
         if method_start >= 0 and method_end > method_start:
-            parts.append("\n# PLUGIN REGISTRATION API\n" + context_source[method_start:method_end][:1500])
+            parts.append("\n# PLUGIN REGISTRATION AND HOT-SWAP API\n" +
+                         context_source[method_start:method_end][:2000])
+
+        solver_source = read("solve_mode.py")
+        setup_start = solver_source.find("        self.tool_context = Context()")
+        setup_end = solver_source.find("        self.value = focused_value.Shadow", setup_start)
+        if setup_start >= 0 and setup_end > setup_start:
+            parts.append("\n# ACTIVE SOLVER PLUGIN COMPOSITION\n" +
+                         solver_source[setup_start:setup_end][:1900])
+        call_start = solver_source.find("            role_tool = self.tool_context.get('active_agent_role')")
+        call_end = solver_source.find("            return answer", call_start)
+        if call_start >= 0 and call_end > call_start:
+            parts.append("\n# ACTIVE AGENT CALL SITE\n" +
+                         solver_source[call_start:call_end + len("            return answer")][:1300])
 
         lowered = request_text.lower()
         if any(word in lowered for word in ("contract", "baml", "json", "schema")):
@@ -625,6 +647,115 @@ class HarnessImprovementLoop:
             if start >= 0:
                 parts.append("\n# UPDATE CONTRACT\n" + contracts[start:start + 1300])
         return "".join(parts)[:5200]
+
+    def _load_intervention_history(self, sim_path: str | Path | None,
+                                   request_id: str) -> str:
+        """Summarize this issue's prior attempts for the next fixer prompt."""
+        if sim_path is None:
+            return ""
+        path = Path(sim_path).resolve().parent / "harness-learning.jsonl"
+        try:
+            _safe_path(path)
+            if path.is_symlink() or not path.is_file():
+                return ""
+            rows = []
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if (isinstance(row, dict) and row.get("role") == "harness"
+                        and row.get("request_id") == request_id
+                        and row.get("event") in {"intervention", "intervention_followup"}):
+                    rows.append(row)
+        except (OSError, ValueError):
+            return ""
+        summaries = []
+        for row in rows[-8:]:
+            summary = {
+                key: row.get(key) for key in (
+                    "event", "status", "patch_id", "reason", "rationale",
+                    "use_case", "activation_point", "expected_effect", "replay_check",
+                    "changed_files", "validation_status", "validation_detail", "replay_status",
+                    "replay_fixed", "replay_missed", "issue_metric_before",
+                    "issue_metric_after", "regression_status", "rollback")
+                if row.get(key) is not None
+            }
+            for key in ("before_cohort", "after_cohort"):
+                if row.get(key) is not None:
+                    summary[key] = row[key]
+            summaries.append(summary)
+        return json.dumps(summaries, sort_keys=True) if summaries else ""
+
+    def _unwired_added_plugin(self, patch: str) -> tuple[str, str] | None:
+        """Return (module, factory) for a newly added plugin with no caller."""
+        added = re.search(r"--- /dev/null\n\+\+\+ b/(harness/([A-Za-z_][A-Za-z0-9_]*)\.py)", patch)
+        if not added:
+            return None
+        relative, stem = added.group(1), added.group(2)
+        target = self.repo / relative
+        try:
+            _reject_symlink_path(self.repo, Path(relative))
+            source = target.read_text(encoding="utf-8")
+            tree = ast.parse(source)
+        except (OSError, SyntaxError, ValueError):
+            return None
+        factories = [node.name for node in tree.body
+                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     and (node.name.endswith("_plugin") or node.name.endswith("_validator"))]
+        if len(factories) != 1:
+            return None
+        factory = factories[0]
+        # A new source module needs a caller in the live solver composition.
+        for caller in ("solve_mode.py", "plugins.py"):
+            path = self.repo / caller
+            try:
+                _reject_symlink_path(self.repo, Path(caller))
+                body = path.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            if factory in body or f"harness.{stem}" in body:
+                return None
+        return f"harness.{stem}", factory
+
+    def _queue_plugin_integration(self, sim_path: str | Path | None,
+                                  parent: HarnessRequest,
+                                  plugin: tuple[str, str], model: str) -> HarnessRequest | None:
+        if sim_path is None:
+            return None
+        module, factory = plugin
+        suffix = hashlib.sha256(f"{parent.request_id}:{module}:{factory}".encode()).hexdigest()[:8]
+        request_id = f"{parent.request_id}-integration-{suffix}"
+        text = (f"Integrate plugin {module}:{factory} for the original use case: "
+                f"{parent.text}. Add the active solver call site, define the input and observable "
+                "behavior, and make the replay exercise that call. Keep the current run alive.")
+        followup = HarnessRequest(text=text, source_attempt=parent.source_attempt,
+                                  book=parent.book, model=model,
+                                  count=max(self.threshold, 1), request_id=request_id,
+                                  kind="integration_followup",
+                                  parent_request_id=parent.request_id)
+        path = Path(sim_path)
+        try:
+            _safe_path(path)
+            if path.is_symlink():
+                raise ValueError("simulation log must not be a symlink")
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({
+                    "kind": "harness_to_harness_followup",
+                    "request_id": request_id,
+                    "parent_request_id": parent.request_id,
+                    "request": text,
+                    "source_attempt": parent.source_attempt,
+                    "book": parent.book,
+                    "model": model,
+                    "plugin": f"{module}:{factory}",
+                    "intent": parent.text,
+                }, sort_keys=True) + "\n")
+        except (OSError, ValueError) as exc:
+            self.report(f"Could not queue plugin integration follow-up: {exc}")
+            return None
+        self.pending_followups[request_id] = followup
+        return followup
 
     @staticmethod
     def _correction_guidance(error: str) -> str:
@@ -661,7 +792,8 @@ class HarnessImprovementLoop:
             return ""
         prompt = ("You are the harness-maintenance agent. A repeated SIM request is below. "
                   "Choose exactly one action and return ONLY one JSON object with fields "
-                  "action, target, old, new, reason. Allowed actions are update_plugin "
+                  "action, target, old, new, reason, use_case, activation_point, "
+                  "expected_effect, replay_check. Allowed actions are update_plugin "
                   "(modify an existing plugin), add_plugin (add a plugin implementation or "
                   "registration), update_config (modify harness.runtime.yaml), update_baml "
                   "(modify a contract module), and edit_file (a small supporting harness edit). "
@@ -683,14 +815,28 @@ class HarnessImprovementLoop:
                   "configuration text in a .py module; use update_config with "
                   "harness.runtime.yaml for configuration. Never target data, books, references, "
                   "experiments, run output, or vendored assets. If editing an "
-                  "existing file, old must match exactly once.\n\n"
+                  "existing file, old must match exactly once. A plugin file alone is not a "
+                  "complete fix: reason must name its active call site and expected behavior. "
+                  "If a one-file action cannot also wire the plugin, make the first change "
+                  "integration-ready and identify the precise follow-up intervention. "
+                  "For runtime integration, call Context.hot_swap(module:function, options, name=...) "
+                  "from the active solver path; importing a factory or adding a file alone does not "
+                  "change runtime behavior. The integration follow-up should edit the live solver "
+                  "call site shown in SOURCE CONTEXT and invoke the plugin on the intended input. "
+                  "Use prior "
+                  "intervention history to avoid failed edits, extend partial fixes, and recommend "
+                  "rollback when measured evidence shows regression.\n\n"
                   "ONE-SHOT EXAMPLE (copy the structure, then implement the request):\n" +
-                  r'''{"action":"add_plugin","target":"sample","old":"","new":"from typing import Any\n\nclass SamplePlugin:\n    \"\"\"Implement the requested behavior in this plugin.\"\"\"\n    def __init__(self, context: Any, options: dict[str, Any]):\n        self.context = context\n        self.options = options\n\n    def run(self, value):\n        # IMPLEMENT THE REQUESTED BEHAVIOR HERE.\n        raise NotImplementedError(\"replace this stub\")\n\ndef sample_plugin(context: Any, options: dict[str, Any]):\n    # Keep this factory so Context.plugin() can construct the plugin.\n    return SamplePlugin(context, options)\n","reason":"implement the requested plugin behavior"}''' +
+                  r'''{"action":"add_plugin","target":"sample","old":"","new":"from typing import Any\n\nclass SamplePlugin:\n    \"\"\"Implement the requested behavior in this plugin.\"\"\"\n    def __init__(self, context: Any, options: dict[str, Any]):\n        self.context = context\n        self.options = options\n\n    def run(self, value):\n        # IMPLEMENT THE REQUESTED BEHAVIOR HERE.\n        raise NotImplementedError(\"replace this stub\")\n\ndef sample_plugin(context: Any, options: dict[str, Any]):\n    # Keep this factory so Context.plugin() can construct the plugin.\n    return SamplePlugin(context, options)\n","reason":"explain the fix","use_case":"the exact failure described in the request","activation_point":"the active caller that handles the affected input","expected_effect":"the requested behavior changes on that input","replay_check":"replay the original failing case with a synthetic fixture"}''' +
                   "\nThe comment and NotImplementedError mark the implementation site; replace both with "
                   "working request-specific code. Never leave a stub, pass, NotImplementedError, "
                   "or identity behavior in the final plugin. The example does not solve the request. "
                   "Keep the class/factory shape and use the real examples below for conventions.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
+                  ("\nFOLLOW-UP OF REQUEST: " + request.parent_request_id
+                   if request.parent_request_id else "") +
+                  ("\nPRIOR INTERVENTION HISTORY: " + self.intervention_history
+                   if self.intervention_history else "") +
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
                    "\nUse a different repair strategy; do not repeat the failed response." if retry_reason else "") +
                   "\n\nSOURCE CONTEXT:" + self._context(request.text))
@@ -753,6 +899,8 @@ class HarnessImprovementLoop:
             "target": "harness_repair",
             "request_id": request.request_id,
             "request": request.text,
+            "intent": request.text,
+            "use_case": request.text,
             "reason": reason[:500],
             "next_block": block + 1,
             "retry": self.retry_count[request.request_id],
@@ -805,6 +953,33 @@ class HarnessImprovementLoop:
                 self.last_failure[request_id] = str(row.get("reason", ""))[:500]
             elif row.get("kind") == "harness_to_harness_promoted":
                 self.handled.add(request_id)
+                try:
+                    self.promoted_request_counts[request_id] = int(
+                        row.get("request_count", 0))
+                except (TypeError, ValueError):
+                    self.promoted_request_counts[request_id] = 0
+            elif row.get("kind") == "harness_to_harness_followup":
+                try:
+                    followup = HarnessRequest(
+                        text=str(row["request"]),
+                        source_attempt=row.get("source_attempt", "followup"),
+                        book=row.get("book"), model=row.get("model"),
+                        count=max(self.threshold, 1), request_id=request_id,
+                        kind="integration_followup",
+                        parent_request_id=row.get("parent_request_id"))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                self.pending_followups[request_id] = followup
+            elif row.get("kind") == "harness_to_harness_followup_completed":
+                self.pending_followups.pop(request_id, None)
+            elif row.get("kind") == "harness_to_harness_rolled_back":
+                self.handled.discard(request_id)
+                self.last_failure[request_id] = str(row.get("reason", "rollback required"))[:500]
+                try:
+                    self.retry_after[request_id] = max(
+                        self.retry_after.get(request_id, 0), int(row.get("next_block", 0)))
+                except (TypeError, ValueError):
+                    pass
 
     @staticmethod
     def _recent_failure(sim_path: str | Path | None, request_id: str) -> str:
@@ -840,7 +1015,22 @@ class HarnessImprovementLoop:
         self._restore_retry_state(sim_path)
         self._load_hopper_state(scores_path)
         requests = sorted(collect_requests(scores_path), key=lambda r: (-r.count, str(r.source_attempt)))
-        request = next((r for r in requests
+        current_counts = {r.request_id: r.count for r in requests}
+        for request_id, baseline in list(self.promoted_request_counts.items()):
+            observed = current_counts.get(request_id, baseline)
+            if observed > baseline:
+                self.handled.discard(request_id)
+                self.retry_after[request_id] = min(
+                    self.retry_after.get(request_id, block), block)
+                self.last_failure[request_id] = (
+                    f"prior intervention did not resolve the recurring request: "
+                    f"count increased from {baseline} to {observed}")
+                self.promoted_request_counts[request_id] = observed
+        pending = next((r for r in self.pending_followups.values()
+                        if r.request_id not in self.handled
+                        and self.retry_count.get(r.request_id, 0) < self.max_retries
+                        and block >= self.retry_after.get(r.request_id, 0)), None)
+        request = pending or next((r for r in requests
                         if r.count >= self.threshold
                         and r.request_id not in self.handled
                         and self.retry_count.get(r.request_id, 0) < self.max_retries
@@ -850,6 +1040,8 @@ class HarnessImprovementLoop:
         if not self.model:
             return {"status": "pending_model", "request_id": request.request_id,
                     "restart_required": False, "seconds": 0.0}
+        self.intervention_history = self._load_intervention_history(
+            sim_path, request.parent_request_id or request.request_id)
         started = monotonic()
         previous_model = self.current_model
         model = self.hopper.choose(self.models, current=self.current_model)
@@ -911,6 +1103,7 @@ class HarnessImprovementLoop:
                     "seconds": round(monotonic() - started, 4)}
         self._observe_hopper(model, True, monotonic() - started, switched)
         self.handled.add(request.request_id)
+        self.promoted_request_counts[request.request_id] = request.count
         self.last_failure.pop(request.request_id, None)
         if sim_path is not None:
             path = Path(sim_path)
@@ -924,13 +1117,108 @@ class HarnessImprovementLoop:
                         "request_id": request.request_id,
                         "patch_id": proposal.patch_id,
                         "model": model,
+                        "intent": request.text,
+                        "use_case": self.last_update.get("use_case", request.text),
+                        "activation_point": self.last_update.get("activation_point"),
+                        "expected_effect": self.last_update.get("expected_effect"),
+                        "replay_check": self.last_update.get("replay_check"),
+                        "rationale": self.last_update.get("reason"),
+                        "validation_status": self.agent.last_validation.get("status"),
+                        "validation_detail": self.agent.last_validation.get("detail"),
+                        "action": self.last_update.get("action"),
+                        "target": self.last_update.get("target"),
+                        "files": re.findall(r"^\+\+\+ b/(.+)$", patch, re.M),
+                        "request_count": request.count,
                     }, sort_keys=True) + "\n")
             except (OSError, ValueError) as exc:
                 self.report(f"Could not persist harness promotion state: {exc}")
+        orphan = (self._unwired_added_plugin(patch)
+                  if request.kind != "integration_followup" else None)
+        followup = (self._queue_plugin_integration(sim_path, request, orphan, model)
+                    if orphan else None)
+        if followup is not None:
+            self.report(
+                f"Harness plugin {orphan[0]} promoted; integration queued as "
+                f"{followup.request_id}; continuing without restart")
+            return {"status": "integration_pending", "request_id": request.request_id,
+                    "patch_id": proposal.patch_id, "patch": str(path), "model": model,
+                    "intent": request.text,
+                    "use_case": self.last_update.get("use_case", request.text),
+                    "activation_point": self.last_update.get("activation_point"),
+                    "expected_effect": self.last_update.get("expected_effect"),
+                    "replay_check": self.last_update.get("replay_check"),
+                    "rationale": self.last_update.get("reason"),
+                    "action": self.last_update.get("action"),
+                    "target": self.last_update.get("target"),
+                    "files": re.findall(r"^\+\+\+ b/(.+)$", patch, re.M),
+                    "integration_request_id": followup.request_id,
+                    "request_kind": request.kind,
+                    "parent_request_id": request.parent_request_id,
+                    "validation_status": self.agent.last_validation.get("status"),
+                    "validation_detail": self.agent.last_validation.get("detail"),
+                    "request_count_before": request.count,
+                    "restart_required": False,
+                    "seconds": round(monotonic() - started, 4)}
         self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; resume required")
         return {"status": "promoted", "request_id": request.request_id,
                 "patch_id": proposal.patch_id, "patch": str(path), "model": model,
+                "intent": request.text,
+                "use_case": self.last_update.get("use_case", request.text),
+                "activation_point": self.last_update.get("activation_point"),
+                "expected_effect": self.last_update.get("expected_effect"),
+                "replay_check": self.last_update.get("replay_check"),
+                "rationale": self.last_update.get("reason"),
+                "action": self.last_update.get("action"),
+                "target": self.last_update.get("target"),
+                "files": re.findall(r"^\+\+\+ b/(.+)$", patch, re.M),
+                "request_count_before": request.count,
+                "request_kind": request.kind,
+                "parent_request_id": request.parent_request_id,
+                "validation_status": self.agent.last_validation.get("status"),
+                "validation_detail": self.agent.last_validation.get("detail"),
                 "restart_required": True, "seconds": round(monotonic() - started, 4)}
+
+    def complete_followup(self, sim_path: str | Path | None, request_id: str) -> None:
+        """Mark an integration follow-up complete after the live change loads."""
+        self.pending_followups.pop(request_id, None)
+        if sim_path is None:
+            return
+        path = Path(sim_path)
+        try:
+            _safe_path(path)
+            if path.is_symlink():
+                raise ValueError("simulation log must not be a symlink")
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({
+                    "kind": "harness_to_harness_followup_completed",
+                    "request_id": request_id,
+                }, sort_keys=True) + "\n")
+        except (OSError, ValueError) as exc:
+            self.report(f"Could not persist plugin integration completion: {exc}")
+
+    def record_rollback(self, sim_path: str | Path | None, request_id: str,
+                        patch_id: str | None, reason: str, next_block: int) -> None:
+        """Persist a failed live activation and reopen the issue next block."""
+        self.handled.discard(request_id)
+        self.last_failure[request_id] = reason[:500]
+        self.retry_after[request_id] = next_block
+        if sim_path is None:
+            return
+        path = Path(sim_path)
+        try:
+            _safe_path(path)
+            if path.is_symlink():
+                raise ValueError("simulation log must not be a symlink")
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({
+                    "kind": "harness_to_harness_rolled_back",
+                    "request_id": request_id,
+                    "patch_id": patch_id,
+                    "reason": reason[:500],
+                    "next_block": next_block,
+                }, sort_keys=True) + "\n")
+        except (OSError, ValueError) as exc:
+            self.report(f"Could not persist harness rollback state: {exc}")
 
 
 def main() -> int:

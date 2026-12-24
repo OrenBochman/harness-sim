@@ -1,4 +1,4 @@
-Intially, i waletnted to just use https://github.com/andnp/coursera-rl-glue rl-glue interface for my experiments.
+Initially, i wanted to just use https://github.com/andnp/coursera-rl-glue rl-glue interface for my experiments.
 However some other suggestions led me to consider using PettingZoo AECEnv for a more structured multi-agent environment.
 and an agent 
 

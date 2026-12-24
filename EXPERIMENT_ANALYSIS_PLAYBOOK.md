@@ -154,7 +154,9 @@ Expected statuses include:
 - `no_patch`: model did not return a unified diff;
 - `retry_scheduled`: repair failed and a harness-to-harness SIM card schedules a retry for the next block;
 - `rejected`: diff failed scope or isolated tests;
-- `promoted`: patch was applied and a restart is required.
+- `integration_pending`: a new plugin module was added; the run continues while a linked request is queued to wire it into an active solver call site.
+- `promoted`: patch passed isolated validation; `hot_load_status` distinguishes a live reload from an incompatible edit that was rolled back.
+- `rolled_back`: live activation failed; the previous implementation remains active and the request is eligible for a later retry.
 
 ## 9. Validate the reversible patch agent
 

@@ -65,6 +65,47 @@ def apply_handoff_request(study, folder, config, report):
         return False
 
 
+def apply_live_harness_intervention(intervention, solver, harness_loop,
+                                    sim_path, next_block, report):
+    """Hot-load a compatible solver edit or roll it back without stopping the run."""
+    if not intervention.get('restart_required'):
+        return intervention
+    hot_loaded = False
+    detail = 'no live solver is available'
+    if solver is not None:
+        hot_loaded, detail = solver.hot_reload_from_patch(intervention.get('files', []))
+    if hot_loaded:
+        intervention['restart_required'] = False
+        intervention['hot_load_status'] = 'loaded'
+        intervention['disposition'] = 'continue_live'
+        report('Harness change hot-loaded; continuing the current run.')
+        if (intervention.get('request_kind') == 'integration_followup'
+                and harness_loop):
+            harness_loop.complete_followup(sim_path, intervention.get('request_id', ''))
+        return intervention
+
+    patch_id = intervention.get('patch_id')
+    try:
+        if harness_loop and patch_id:
+            harness_loop.agent.rollback(patch_id)
+        if solver is not None and 'solve_mode.py' in intervention.get('files', []):
+            solver.hot_reload_from_patch(['solve_mode.py'])
+        rollback_detail = 'candidate rolled back; live run retained'
+    except (OSError, RuntimeError, ValueError) as exc:
+        rollback_detail = f'rollback failed: {type(exc).__name__}: {exc}'
+    intervention.update(
+        status='rolled_back', restart_required=False,
+        hot_load_status='failed',
+        reason=f'{detail}; {rollback_detail}',
+        disposition='follow_up_required', rollback='performed')
+    if harness_loop:
+        harness_loop.record_rollback(
+            sim_path, intervention.get('request_id', ''), patch_id,
+            intervention['reason'], next_block)
+    report(f'Harness change not hot-loadable ({detail}); {rollback_detail}. Continuing current run.')
+    return intervention
+
+
 CREDIT_VERSION = 'useful-novelty-v2'
 
 
@@ -461,6 +502,9 @@ class Study:
     def close_intervention_measurements(self):
         """Close promoted interventions once resumed coder evidence exists."""
         current = cohort_summary(self.coder_learning.rows())
+        from harness_agent import collect_requests
+        request_counts = {request.request_id: request.count
+                          for request in collect_requests(self.folder/'scores.jsonl')}
         for intervention in self.harness_learning.rows():
             if (intervention.get('event') != 'intervention'
                     or intervention.get('status') != 'promoted'
@@ -473,14 +517,39 @@ class Study:
             after_reward = current.get('mean_reward')
             gain = (round(after_reward - before_reward, 8)
                     if before_reward is not None and after_reward is not None else None)
+            issue_before = intervention.get('request_count_before')
+            issue_after = request_counts.get(intervention.get('request_id'), issue_before)
+            issue_delta = (issue_after - issue_before
+                           if isinstance(issue_before, int)
+                           and isinstance(issue_after, int) else None)
+            if issue_delta and issue_delta > 0:
+                issue_status = 'recurring'
+                disposition = 'follow_up_required'
+            elif gain is not None and gain < 0:
+                issue_status = 'no_new_occurrence_possible_regression'
+                disposition = 'rollback_review'
+            elif issue_delta == 0:
+                issue_status = 'no_new_occurrence'
+                disposition = 'continue_observing'
+            else:
+                issue_status = 'not_measured'
+                disposition = 'continue_observing'
             self.harness_learning.append(
                 'intervention_followup',
                 event_id=f"followup:{intervention['event_id']}:{current['n']}",
                 status='measured', request_id=intervention.get('request_id'),
                 patch_id=intervention.get('patch_id'),
                 intervention_id=intervention['event_id'], after_cohort=current,
-                parser_gain=gain, diagnostic_gain=None, regression_risk=None,
-                rollback='retained',
+                parser_gain=None, cohort_reward_gain=gain,
+                cohort_metric_scope='global_coder_cohort',
+                issue_metric_before=issue_before, issue_metric_after=issue_after,
+                issue_recurrence_delta=issue_delta,
+                issue_status=issue_status, disposition=disposition,
+                regression_status=('possible' if gain is not None and gain < 0
+                                   else 'not_observed' if gain is not None else 'not_measured'),
+                outcome_sample_n=current.get('n'),
+                diagnostic_gain=None, regression_risk=None,
+                rollback=('review' if disposition == 'rollback_review' else 'retained'),
             )
 
     def summary(self):
@@ -884,6 +953,9 @@ def run(args, monitor):
                             intervention = harness_loop.run(
                                 folder/'scores.jsonl', checkpoint=True, block=study.block,
                                 sim_path=folder/'sim.jsonl')
+                            intervention = apply_live_harness_intervention(
+                                intervention, solver, harness_loop,
+                                folder/'sim.jsonl', study.block + 1, report)
                             save(folder/'harness-intervention.json', intervention)
                             study.harness_learning.append(
                                 'intervention',
@@ -892,6 +964,24 @@ def run(args, monitor):
                                 status=intervention.get('status', 'unknown'),
                                 model=intervention.get('model'),
                                 reason=intervention.get('reason'),
+                                intent=intervention.get('intent'),
+                                use_case=intervention.get('use_case'),
+                                rationale=intervention.get('rationale'),
+                                validation_status=intervention.get('validation_status'),
+                                validation_detail=intervention.get('validation_detail'),
+                                activation_point=intervention.get('activation_point'),
+                                expected_effect=intervention.get('expected_effect'),
+                                replay_check=intervention.get('replay_check'),
+                                changed_files=intervention.get('files'),
+                                replay_status=intervention.get('replay_status'),
+                                replay_fixed=intervention.get('replay_fixed'),
+                                replay_missed=intervention.get('replay_missed'),
+                                issue_metric_before=intervention.get('issue_metric_before'),
+                                issue_metric_after=intervention.get('issue_metric_after'),
+                                regression_status=intervention.get('regression_status'),
+                                disposition=intervention.get('disposition'),
+                                request_count_before=intervention.get('request_count_before'),
+                                hot_load_status=intervention.get('hot_load_status'),
                                 request_id=intervention.get('request_id'),
                                 patch_id=intervention.get('patch_id'),
                                 intervention_id=(f"intervention:{intervention.get('request_id', 'none')}"

@@ -50,3 +50,18 @@ class ContractRegistryTests(unittest.TestCase):
         self.assertEqual(request['kind'], 'harness_gap')
         with self.assertRaises(ValueError):
             validate('sim_request', {'kind': 'harness_gap', 'request': 'x', 'priority': 'urgent', 'extra': 1})
+
+    def test_harness_update_requires_use_case_activation_and_replay(self):
+        update = {
+            'action': 'add_plugin', 'target': 'example', 'old': '', 'new': 'def run(): return 1',
+            'reason': 'Addresses the recorded repeated failure.',
+            'use_case': 'split a compound hypothesis',
+            'activation_point': 'solver hypothesis review',
+            'expected_effect': 'both parts reach the next stage',
+            'replay_check': 'replay a synthetic compound hypothesis',
+        }
+        self.assertEqual(validate('harness_update', update)['activation_point'],
+                         'solver hypothesis review')
+        with self.assertRaises(ValueError):
+            validate('harness_update', {key: value for key, value in update.items()
+                                        if key != 'activation_point'})

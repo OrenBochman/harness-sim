@@ -2,8 +2,10 @@
 import ast
 from collections import Counter,defaultdict
 import copy
+import importlib
 import json
 import random
+import sys
 from time import monotonic
 
 import diagnosis as fish
@@ -271,6 +273,25 @@ class Solver:
                         self.queue.append((row,saved))
             self.queue.sort(key=lambda pair:pair[0]['book'])
             s.report(f'Queued {len(self.queue)} candidates including AST choices')
+
+    def hot_reload_from_patch(self, changed_files):
+        """Adopt a compatible solve_mode.py edit without rebuilding solver state."""
+        if 'solve_mode.py' not in set(changed_files or ()):
+            return False, 'patch did not change solve_mode.py'
+        module = sys.modules.get(__name__)
+        if module is None:
+            return False, 'solve_mode module is not registered'
+        old_type = type(self)
+        try:
+            new_module = importlib.reload(module)
+            new_type = getattr(new_module, 'Solver')
+            if (old_type.__basicsize__ != new_type.__basicsize__
+                    or old_type.__itemsize__ != new_type.__itemsize__):
+                return False, 'solver object layout changed; live state cannot be preserved'
+            self.__class__ = new_type
+        except Exception as exc:
+            return False, f'{type(exc).__name__}: {str(exc)[:240]}'
+        return True, 'reloaded solve_mode.Solver methods with live state preserved'
 
     def index(self,r):
         self.archive.observe(r)

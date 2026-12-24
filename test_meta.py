@@ -13,6 +13,50 @@ import meta_trial as meta
 
 
 class TestMeta(TestCase):
+    def test_live_harness_intervention_continues_after_hot_load(self):
+        events = []
+        class Solver:
+            def hot_reload_from_patch(self, files):
+                events.append(('hot_load', files))
+                return True, 'loaded'
+        class Loop:
+            def complete_followup(self, sim_path, request_id):
+                events.append(('complete', request_id))
+        intervention = {
+            'status': 'promoted', 'request_id': 'followup-1',
+            'request_kind': 'integration_followup', 'files': ['solve_mode.py'],
+            'restart_required': True,
+        }
+        reports = []
+        result = meta.apply_live_harness_intervention(
+            intervention, Solver(), Loop(), Path('/tmp/sim.jsonl'), 4, reports.append)
+        self.assertFalse(result['restart_required'])
+        self.assertEqual(result['hot_load_status'], 'loaded')
+        self.assertEqual(events[0], ('hot_load', ['solve_mode.py']))
+        self.assertEqual(events[1], ('complete', 'followup-1'))
+
+    def test_failed_live_harness_change_rolls_back_without_stopping(self):
+        events = []
+        class Solver:
+            def hot_reload_from_patch(self, files):
+                events.append(('hot_load', files))
+                return False, 'layout mismatch'
+        class PatchAgent:
+            def rollback(self, patch_id): events.append(('rollback', patch_id))
+        class Loop:
+            agent = PatchAgent()
+            def record_rollback(self, *args): events.append(('record', args[1], args[4]))
+        intervention = {
+            'status': 'promoted', 'request_id': 'req', 'patch_id': 'patch',
+            'files': ['solve_mode.py'], 'restart_required': True,
+        }
+        result = meta.apply_live_harness_intervention(
+            intervention, Solver(), Loop(), Path('/tmp/sim.jsonl'), 8, lambda _: None)
+        self.assertEqual(result['status'], 'rolled_back')
+        self.assertFalse(result['restart_required'])
+        self.assertIn(('rollback', 'patch'), events)
+        self.assertTrue(any(event[0] == 'record' for event in events))
+
     def test_retrieval_and_ucb(self):
         scores = bm25('headword link', [terms('headword link'),terms('table')])
         self.assertGreater(scores[0],scores[1])
