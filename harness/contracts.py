@@ -52,7 +52,8 @@ CONTRACTS: dict[str, dict[str, Any]] = {
         {"action": {"type": "string", "minLength": 1, "maxLength": 40,
                     "enum": ["update_plugin", "add_plugin", "update_config",
                              "update_baml", "edit_file"]},
-         "target": string(240), "old": string(12000), "new": string(12000),
+         "target": string(240), "old": {"type": "string", "maxLength": 12000},
+         "new": string(12000),
          "reason": string(1000)}),
 }
 

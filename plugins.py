@@ -298,6 +298,8 @@ class RepairSafetyPlugin:
         if self.agent is None:
             raise RuntimeError('repair safety plugin has no patch agent')
         episode = self.episodes.get(request_id) or self.begin(request_id)
+        if episode.state in ('rollback', 'failed'):
+            episode.transition('diagnose', retry=True)
         episode.transition('test')
         episode.transition('patch', patch_id=getattr(proposal, 'patch_id', None))
         ok, detail = self.agent.check(proposal)

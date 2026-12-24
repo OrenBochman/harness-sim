@@ -747,7 +747,10 @@ def run(args, monitor):
             configured_pool = [m.strip() for m in getattr(args,'harness_models','').split(',') if m.strip()]
             config['harness_models'] = ([configured_model] if configured_model and configured_model != 'auto'
                                        else configured_pool)
-            config['harness_threshold'] = max(1, getattr(args,'harness_threshold',3))
+            threshold = getattr(args,'harness_threshold',None)
+            config['harness_threshold'] = max(1,2 if threshold is None else threshold)
+        elif getattr(args,'harness_threshold',None) is not None:
+            config['harness_threshold'] = max(1,args.harness_threshold)
         if getattr(args, 'thompson_half_life', None) is not None:
             config['thompson_half_life'] = args.thompson_half_life
         if getattr(args,'rewind',None) is not None:
@@ -888,6 +891,7 @@ def run(args, monitor):
                                           f":{intervention.get('status', 'unknown')}:{study.block}"),
                                 status=intervention.get('status', 'unknown'),
                                 model=intervention.get('model'),
+                                reason=intervention.get('reason'),
                                 request_id=intervention.get('request_id'),
                                 patch_id=intervention.get('patch_id'),
                                 intervention_id=(f"intervention:{intervention.get('request_id', 'none')}"

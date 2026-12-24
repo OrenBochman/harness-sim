@@ -284,7 +284,8 @@ class HarnessPatchAgent:
 
     def _copy_for_check(self) -> Path:
         temp = Path(tempfile.mkdtemp(prefix="harness-patch-"))
-        shutil.copytree(self.repo, temp / "repo", ignore=shutil.ignore_patterns(".git", "data", "__pycache__", ".harness"))
+        shutil.copytree(self.repo, temp / "repo", ignore=shutil.ignore_patterns(
+            ".git", "data", "__pycache__", ".harness", "runs"))
         return temp / "repo"
 
     def check(self, proposal: PatchProposal) -> tuple[bool, str]:
@@ -301,7 +302,11 @@ class HarnessPatchAgent:
                                      capture_output=True, text=True)
             if applied.returncode:
                 return False, applied.stderr.strip() or "patch application failed"
-            result = subprocess.run(list(self.test_command), cwd=work, capture_output=True, text=True, timeout=180)
+            try:
+                result = subprocess.run(list(self.test_command), cwd=work,
+                                        capture_output=True, text=True, timeout=180)
+            except subprocess.TimeoutExpired:
+                return False, "synthetic harness test suite exceeded 180 seconds"
             return result.returncode == 0, (result.stdout + result.stderr)[-2000:]
         finally:
             shutil.rmtree(work.parent, ignore_errors=True)
@@ -437,15 +442,27 @@ class HarnessImprovementLoop:
                    "\nUse a different repair strategy; do not repeat the failed response." if retry_reason else "") +
                   "\n\nSOURCE CONTEXT:" + self._context())
         self.last_prompt = prompt
-        runtime = Context.for_agent(model, contracts={"edit": get_contract("edit")}, limit=900)
+        schema = get_contract("harness_update")
+        runtime = Context.for_agent(model, contracts={"harness_update": schema}, limit=900)
         try:
-            answer = run_agent(runtime, prompt, seed=9017 + request.count,
-                               temperature=.2, limit=900, schema=get_contract("edit"),
-                               contract="edit")
+            try:
+                answer = run_agent(runtime, prompt, seed=9017 + request.count,
+                                   temperature=.2, limit=900, schema=schema,
+                                   contract="harness_update")
+            except HTTPError as exc:
+                if exc.code != 400:
+                    raise
+                # Some Ollama model/template combinations reject JSON schema
+                # mode. Retry as plain text while retaining local BAML checks.
+                answer = run_agent(runtime, prompt +
+                                   "\nReturn exactly one JSON object matching the requested fields; "
+                                   "the response will be validated locally.",
+                                   seed=9018 + request.count, temperature=.2, limit=900,
+                                   contract="harness_update")
         finally:
             runtime.close()
         self.last_answer = answer
-        update = parse_json_response(answer, get_contract("harness_update"))
+        update = parse_json_response(answer, schema)
         self.last_update = update
         return update_to_diff(self.repo, update)
 
@@ -498,7 +515,10 @@ class HarnessImprovementLoop:
         except (HTTPError, URLError, TimeoutError, ConnectionError, ValueError) as exc:
             self._observe_hopper(model, False, monotonic() - started, switched)
             self.retry_count[request.request_id] += 1
+            detail = str(exc).strip().replace("\n", " ")[:180]
             reason = f"harness model/contract error {type(exc).__name__}"
+            if detail:
+                reason += ": " + detail
             if isinstance(exc, HTTPError):
                 reason += f" {exc.code}"
             self.retry_after[request.request_id] = block + 1

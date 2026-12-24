@@ -114,7 +114,7 @@ def intervention_records(folder, limit=100):
             if key in followup:
                 merged[key] = followup[key]
         rows.append({key: merged.get(key) for key in (
-            'timestamp', 'event_id', 'status', 'request_id', 'patch_id', 'model',
+            'timestamp', 'event_id', 'status', 'request_id', 'patch_id', 'model', 'reason',
             'cost', 'before_cohort', 'after_cohort', 'parser_gain',
             'diagnostic_gain', 'regression_risk', 'rollback', 'restart_required')})
     return rows
