@@ -54,7 +54,7 @@ CONTRACTS: dict[str, dict[str, Any]] = {
                     "enum": ["update_plugin", "add_plugin", "update_config",
                              "update_baml", "edit_file"]},
          "target": {"type": "string", "minLength": 1, "maxLength": 240,
-                    "description": "Use approved paths only: root harness files, direct Python modules under harness/, or harness/contracts.py. For add_plugin, give a simple module name without slashes; the harness writes harness/<name>.py. Never target root-level harness.py."},
+                    "description": "Use approved paths only: root harness files, direct Python modules under harness/, or harness/contracts.py. For add_plugin, provide a module name; the harness chooses harness/ and uses the final component if a path is supplied. Never target root-level harness.py."},
          "old": {"type": "string", "maxLength": 12000,
                  "description": "For existing files, copy an exact unique source snippet. For add_plugin, leave empty."},
          "new": {"type": "string", "maxLength": 12000,

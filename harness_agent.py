@@ -120,9 +120,17 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         raise ValueError('unknown harness update action')
     if target.is_absolute() or '..' in target.parts:
         raise ValueError('update target escapes repository')
+    if action == 'add_plugin' and target != Path('plugins.py'):
+        # The model may describe a path, but it never chooses the destination.
+        # Use only the final component as the module name and place it directly
+        # under harness/.
+        requested = Path(target.name)
+        stem = requested.stem if requested.suffix else requested.name
+        stem = re.sub(r'\W+', '_', stem).strip('_')
+        if not stem:
+            raise ValueError('add_plugin requires a usable module name')
+        target = Path('harness') / f'{stem}.py'
     _safe_target(target)
-    if action == 'add_plugin' and len(target.parts) != 1:
-        raise ValueError('add_plugin target must be a simple module name, without a path')
     if action == 'update_plugin':
         if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
             raise ValueError('plugin actions must target plugins.py or harness modules')
@@ -133,13 +141,6 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         if target.as_posix() not in {'harness/contracts.py', 'baml_contracts.py', 'plan_contract.py'}:
             raise ValueError('update_baml must target a contract module')
     repo_root = Path(repo).resolve()
-    if action == 'add_plugin' and target != Path('plugins.py'):
-        requested = Path(target.name)
-        stem = requested.stem if requested.suffix else requested.name
-        stem = re.sub(r'\W+', '_', stem).strip('_')
-        if not stem:
-            raise ValueError('add_plugin requires a usable module name')
-        target = Path('harness') / f'{stem}.py'
     new_path = repo_root / target
     _reject_symlink_path(repo_root, target)
     if action == 'add_plugin' and not new_path.is_file():
@@ -570,8 +571,8 @@ class HarnessImprovementLoop:
                   "requires a change. For update_plugin, target plugins.py or an existing Python "
                   "module directly inside harness/; do not use subdirectories. For update_baml, "
                   "use harness/contracts.py, baml_contracts.py, or plan_contract.py. For "
-                  "add_plugin, target a simple module name with no slash or directory; the harness "
-                  "places the new Python module directly under harness/ automatically. Never create a root-level "
+                  "add_plugin, give a module name; the harness uses the final name component and "
+                  "places the new Python module directly under harness/. Never create a root-level "
                   "harness.py, because it shadows the harness/ package. Never put YAML or other "
                   "configuration text in a .py module; use update_config with "
                   "harness.runtime.yaml for configuration. Never target data, books, references, "
@@ -593,8 +594,9 @@ class HarnessImprovementLoop:
                         "\nFORMAT REPAIR REQUIRED: the previous response failed local validation: "
                         + str(last_error)[:300]
                         + "\nReturn a corrected single JSON object. If action is add_plugin, "
-                          "target must be a simple module name and new must contain valid Python "
+                          "new must contain valid Python "
                           "module source only. Harness modules must be directly under harness/; "
+                          "the harness selects that directory and module paths are not write paths. "
                           "the only nested allowed target is harness/contracts.py."
                     )
                 try:
