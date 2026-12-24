@@ -264,15 +264,18 @@ def research(folder, version, limit=0):
 def analytics(folder, progress, number=None):
     version = (folder/'scores.jsonl').stat().st_mtime_ns
     live = active_study(folder)
-    archive = _scan_archive(folder) if not live else _start_archive_scan(folder)
-    if live and archive.get('ready'):
+    # Replaying a large historical ledger in the request thread can outlast
+    # the browser's poll timeout. Build it in the background for both live
+    # and archived runs, then incrementally catch up once the cache is ready.
+    archive = _start_archive_scan(folder)
+    if archive.get('ready'):
         archive = _scan_archive(folder)
     if archive.get('ready'):
         history, metrics, traces, replay = (archive['history'], archive['metrics'],
                                            archive.get('traces',{}), archive['replay'])
         archive_status = 'ready'
     else:
-        history, metrics, traces, replay = research(folder, version, _LIVE_HISTORY_LIMIT if live else 0)
+        history, metrics, traces, replay = research(folder, version, _LIVE_HISTORY_LIMIT)
         archive_status = 'warming'
     baselines = {r['book']:r for r in records(folder/'baselines.jsonl')}
     best = {}
@@ -286,7 +289,8 @@ def analytics(folder, progress, number=None):
     chart = read(folder/'hypotheses.md').partition('```mermaid')[2].partition('```')[0].strip()
     detail = replay.detail(folder,metrics,baselines,number)
     return dict(codeValue=detail,traces=traces, history=history, best=best, transfers=transfers, chart=chart,
-                archive_complete=not live or archive_status=='ready', history_limit=_LIVE_HISTORY_LIMIT if live else None,
+                archive_complete=archive_status=='ready',
+                history_limit=_LIVE_HISTORY_LIMIT if archive_status!='ready' else None,
                 archive_status=archive_status, archive_attempts=len(history))
 
 
