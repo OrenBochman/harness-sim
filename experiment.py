@@ -106,7 +106,8 @@ def main():
     watch = sub.add_parser('watch', help='Browse local results until Ctrl-C')
     meta = sub.add_parser('meta', help='Continuous multi-book harness experiment')
     meta.add_argument('--books', default='all', help='all or comma-separated book numbers')
-    meta.add_argument('--model', choices=sim.MODEL_SETS, default='all')
+    meta.add_argument('--model', choices=sim.MODEL_SETS, default=None,
+                      help='Solver model roster; defaults to all for new studies and can replace the roster on resume')
     meta.add_argument('--block-seconds', type=int, default=90)
     meta.add_argument('--attempts', type=int, default=0, help='Total new attempts, 0 until stopped')
     meta.add_argument('--portfolio', action='store_true',

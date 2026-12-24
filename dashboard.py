@@ -355,8 +355,18 @@ def snapshot(name='', number='', value=''):
                      key=lambda d:d.stat().st_mtime, reverse=True)
     if not folders:
         return {'runs':[]}
-    latest = (ROOT/'latest').resolve()
-    folder = next((d for d in folders if d.name == name), latest if latest in folders else folders[0])
+    def activity(folder):
+        stamps = [folder.stat().st_mtime_ns]
+        for filename in ('scores.jsonl','run.log','runtime-events.jsonl','progress.json'):
+            try:
+                stamps.append((folder/filename).stat().st_mtime_ns)
+            except OSError:
+                pass
+        return max(stamps)
+    # A full browser reload clears the selected run. Follow the freshest
+    # ledger so a live meta study remains selected even when `latest` points
+    # at an older single-book run.
+    folder = next((d for d in folders if d.name == name), max(folders,key=activity))
     cache_key = (folder.name, number, value)
     signature = snapshot_signature(folder)
     cached = _SNAPSHOT_CACHE.get(cache_key)

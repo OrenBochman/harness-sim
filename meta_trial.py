@@ -712,6 +712,11 @@ def run(args, monitor):
         report(f'Run folder {folder} · Ctrl-C to checkpoint · ./experiment meta --resume')
         if args.resume:
             config = json.loads(read(folder/'run.json'))
+            if args.model:
+                config['models'] = sim.MODEL_SETS[args.model]
+                # An explicit roster change asks the scheduler to compare that
+                # roster, not continue a saved single-model focus.
+                config.pop('focus_model',None)
             # A plain resume means continue the normal all-unsolved scheduler.
             # Focus is opt-in via --solve BOOK; do not silently inherit the
             # previous investigation target from run.json.
@@ -727,7 +732,7 @@ def run(args, monitor):
             ids = source_ids(args.books)
             if not ids:
                 raise ValueError('No saved references')
-            config = dict(meta=True,portfolio=args.portfolio,models=sim.MODEL_SETS[args.model],sources=ids,
+            config = dict(meta=True,portfolio=args.portfolio,models=sim.MODEL_SETS[args.model or 'all'],sources=ids,
                           seconds=args.block_seconds,mode='continuous')
         if getattr(args,'hurdle',None):
             config.update(hurdle=args.hurdle,learn=True,functions=True,mode='adaptive edits')

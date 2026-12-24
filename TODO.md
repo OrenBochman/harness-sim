@@ -15,9 +15,12 @@ produce a reliable parser win; historical notes remain below unchanged.
   blockers. `release_gate.py` requires an explicit smoke command, checks its
   exit status, and rejects missing, incomplete, interrupted, stopped, or still
   warming dashboard artifacts.
-- [ ] Solve the current queue: focus the nearest verified candidate, then give
-  bounded diagnostic slots to B1/B12, B15, and B22. Do not add strategy arms
-  until a third book is solved and explained.
+- [ ] Solve the current queue across the full model roster: there are already
+  six solved books, so prioritize the nearest verified candidate, then give
+  bounded diagnostic slots to B1/B12, B15, and B22. Do not stay pinned to
+  `qwen2.5-coder:1.5b`; compare the full roster before adding strategy arms.
+  `experiment meta --resume --model all` now replaces a saved roster and clears
+  a saved focus-model pin; plain resume keeps the saved roster.
 
 ### P1 — make learning change a decision
 
