@@ -1,66 +1,5 @@
 # Harness SIM priorities
 
-## Runtime migration — active work
-
-- [x] **Create the plugin runtime foundation.** `Context`, lifecycle handles,
-  string-based loading, hot-swap, `run_agent`, and manifest loading.
-- [x] **Migrate BAML contracts.** Validate structured responses locally after
-  provider generation; begin with harness edit proposals.
-- [x] **Centralize agent runtime construction.** Reuse `Context.for_agent()` so
-  roles do not rebuild provider and contract setup independently.
-- [x] **Freeze compatibility tests.** Preserve the existing CLI, JSONL ledgers,
-  replay behavior, and one synthetic end-to-end run during migration.
-- [x] **Migrate structured contracts.** Planner, test-spec, reviewer,
-  fishbone-update, and SIM-request contracts are registered and validated at
-  their active role/artifact boundaries. Follow-up fishbone and harness
-  requests are stored as typed records in the solver card.
-- [x] **Migrate deterministic tools.** Wrap Bash, preflight, structural,
-  evidence, and compact-DOM adapters; focused-mode calls now use plugins.
-  Fishbone and skill calls are also routed through plugins, and remaining DOM/CSS
-  probes stay allowlisted.
-- [x] **Migrate roles.** Focused-mode calls now use the role-aware
-  `RolePlugin`, which derives budgets, temperatures, thinking, structured
-  validation, and tool allowlists from the centralized role registry. Named
-  planner, tester, reviewer, and repair contracts remain explicit, and role
-  call traces record their tool allowlists.
-- [x] **Externalize runtime policy values.** `harness.runtime.yaml` now holds
-  role budgets/temperatures and BAML retry values; schema validation and
-  `--runtime-config` per-experiment selection are now available before enabling
-  live edits. Contract-failure attempts, token totals, and retry time are now
-  recorded for policy cost accounting.
-- [x] **Migrate repair safety.** Typed `RepairEpisode` lifecycle added for
-  test-first repair, validation, canary, promotion, rollback, and retry; wire
-  existing patch-agent execution is now routed through `RepairSafetyPlugin`.
-- [x] **Migrate policies.** `PolicyState`, `PolicyAction`, and `PolicyOutcome`
-  provide a replayable action/state boundary. `PolicyPlugin` adapts the
-  graceful hopper to it while preserving the existing choose/observe API and
-  recording policy version, state, action, probability placeholder, and outcome.
-- [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
-  CodeGemma model. Active handoff now writes a control request and returns
-  immediately; the running study applies the model switch at its next attempt
-  boundary without dashboard startup or ledger replay.
-- [x] **Migrate orchestration boundary.** `EpisodeCoordinator` now owns typed
-  event forwarding and atomic episode checkpoints; focused solver calls and
-  completed attempts use the plugin while preserving existing ledgers and
-  resume behavior. Larger solver decomposition remains a later refactor.
-- [x] **Migrate observability.** The dashboard consumes a bounded typed runtime
-  event tail with freshness, producer, numerator, denominator, and clickable
-  source-attempt links; the raw event ledger remains available in each run.
-- [ ] **Postpone until the runtime is stable.** PettingZoo, deep RL, token DDPP,
-  Terminal-Bench, external-provider adapters, authoring UI, and EPUB internals.
-
-Migration rule: preserve the existing CLI and ledgers at every stage; move one
-boundary at a time and require replay plus synthetic tests before changing the
-long-running experiment.
-
-- [x] BAML failure recovery --> actions to use when BAML contract is broken by LLM
-  -   [x] recover using a default value is possible (opt-in only)
-  -   [x] retry with exponential backoff and a strict correction prompt
-  -   [x] disclose remaining context/evidence budget on retry
-  -   [x] record contract-failure cost and feed it into the policy reward
-
----
-
 
 ## Ranked backlog after the runtime migration
 
@@ -125,7 +64,15 @@ produce a reliable parser win; historical notes remain below unchanged.
 - [ ] SIM adapters for Ollama, Codex CLI, VS Code, and DeepSeek.
 - [ ] Authoring card UI and steering/version history.
 
-## Historical backlog (preserved)
+## Backlog 
+
+### Environment Refactoring
+- [ ] refactor env
+    [ ] to use petting zoo AECEnv for the multi-agent environment with docker sandbox for agent code execution.
+    [ ] migrate the epubs as reusable environments in a petting zoo AECEnv so we can easily integrate them into the multi-agent setup. also to avoid most of the setup costs
+
+
+### Duplicate AST
 
 - [ ] Duplicate AST (How to solve it) each duplicate AST wastes explorations steps and it is very likely due to one of the technical issues outlined below.
   -  [ ] understand the problem via its own fishbone.
@@ -148,6 +95,8 @@ produce a reliable parser win; historical notes remain below unchanged.
     -  [ ] e.g. add feedback with waterfall from fuzz testing to identify where the best intervention points are given current progress
     -  [ ] suggest improving one or two specifically related code segments possibly in two functions.
 
+### Betty-Boop: Contextual Bandit for Optimizing Agent Contexts
+
 - [ ] Betty-Boop: a Contextual bandit for optimzing agent contexts
   -  [ ] use Bayesian betting to maximize the probability of task completion/progress while minimizing token economy—a constrained MDP. 
   -  [ ] This is tabular and so could benefit from linear function approximation to support generalization across tasks and resources.
@@ -157,9 +106,6 @@ produce a reliable parser win; historical notes remain below unchanged.
   -  [ ] We should have a variables for remaining context and check it against the expected token needed to complete.
   -  [ ] TODO: I made this up so let me know if there is prior art that I should be aware of.
 
-- [ ] refactor env
-    [ ] to use petting zoo AECEnv for the multi-agent environment with docker sandbox for agent code execution.
-    [ ] migrate the epubs as reusable environments in a petting zoo AECEnv so we can easily integrate them into the multi-agent setup. also to avoid most of the setup costs
 
 - [ ] I think we must make the project much more agent friendly 
     1. [ ] change the architecture so as to reduce token consumption. 
@@ -238,13 +184,11 @@ produce a reliable parser win; historical notes remain below unchanged.
 - [ ] I recall that the sim paper used only 10 sim messages per task and I think the gave them fairly basic coding tasks from a data set. Our approch faces scaling problems I did not expect but also exceed the original in many ways. We should consider such problems for testing RL and MARL quickly.
 
 
-
-
 ## Data science ideas
 
-- use Permutation Feature Importance (PFI) via the TreeSweeper pacage to identify influential features in model predictions and guide feature selection or debugging in linear function approximators and fishbone diagrams models.
-- explore SHAP (SHapley Additive exPlanations) values for more granular attribution of feature contributions, especially in complex or ensemble models.
-- are the branches of a fishbone diagram independent or do they have a hidden interaction?
+- []  use Permutation Feature Importance (PFI) via the TreeSweeper pacage to identify influential features in model predictions and guide feature selection or debugging in linear function approximators and fishbone diagrams models.
+- [ ]explore SHAP (SHapley Additive exPlanations) values for more granular attribution of feature contributions, especially in complex or ensemble models.
+- [ ]are the branches of a fishbone diagram independent or do they have a hidden interaction?
 
 ## Completed
 
@@ -267,4 +211,62 @@ produce a reliable parser win; historical notes remain below unchanged.
 The archived checklists above are intentionally retained. Items marked with
 strike-through are obsolete duplicates, not deleted history.
     
+## Runtime migration — completed
+
+- [x] **Create the plugin runtime foundation.** `Context`, lifecycle handles,
+
+Migration rule: preserve the existing CLI and ledgers at every stage; move one
+boundary at a time and require replay plus synthetic tests before changing the
+long-running experiment.
+
+  string-based loading, hot-swap, `run_agent`, and manifest loading.
+- [x] **Migrate BAML contracts.** Validate structured responses locally after
+  provider generation; begin with harness edit proposals.
+- [x] **Centralize agent runtime construction.** Reuse `Context.for_agent()` so
+  roles do not rebuild provider and contract setup independently.
+- [x] **Freeze compatibility tests.** Preserve the existing CLI, JSONL ledgers,
+  replay behavior, and one synthetic end-to-end run during migration.
+- [x] **Migrate structured contracts.** Planner, test-spec, reviewer,
+  fishbone-update, and SIM-request contracts are registered and validated at
+  their active role/artifact boundaries. Follow-up fishbone and harness
+  requests are stored as typed records in the solver card.
+- [x] **Migrate deterministic tools.** Wrap Bash, preflight, structural,
+  evidence, and compact-DOM adapters; focused-mode calls now use plugins.
+  Fishbone and skill calls are also routed through plugins, and remaining DOM/CSS
+  probes stay allowlisted.
+- [x] **Migrate roles.** Focused-mode calls now use the role-aware
+  `RolePlugin`, which derives budgets, temperatures, thinking, structured
+  validation, and tool allowlists from the centralized role registry. Named
+  planner, tester, reviewer, and repair contracts remain explicit, and role
+  call traces record their tool allowlists.
+- [x] **Externalize runtime policy values.** `harness.runtime.yaml` now holds
+  role budgets/temperatures and BAML retry values; schema validation and
+  `--runtime-config` per-experiment selection are now available before enabling
+  live edits. Contract-failure attempts, token totals, and retry time are now
+  recorded for policy cost accounting.
+- [x] **Migrate repair safety.** Typed `RepairEpisode` lifecycle added for
+  test-first repair, validation, canary, promotion, rollback, and retry; wire
+  existing patch-agent execution is now routed through `RepairSafetyPlugin`.
+- [x] **Migrate policies.** `PolicyState`, `PolicyAction`, and `PolicyOutcome`
+  provide a replayable action/state boundary. `PolicyPlugin` adapts the
+  graceful hopper to it while preserving the existing choose/observe API and
+  recording policy version, state, action, probability placeholder, and outcome.
+- [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
+  CodeGemma model. Active handoff now writes a control request and returns
+  immediately; the running study applies the model switch at its next attempt
+  boundary without dashboard startup or ledger replay.
+- [x] **Migrate orchestration boundary.** `EpisodeCoordinator` now owns typed
+  event forwarding and atomic episode checkpoints; focused solver calls and
+  completed attempts use the plugin while preserving existing ledgers and
+  resume behavior. Larger solver decomposition remains a later refactor.
+- [x] **Migrate observability.** The dashboard consumes a bounded typed runtime
+  event tail with freshness, producer, numerator, denominator, and clickable
+  source-attempt links; the raw event ledger remains available in each run.
+
+- [x] BAML failure recovery --> actions to use when BAML contract is broken by LLM
+  -   [x] recover using a default value is possible (opt-in only)
+  -   [x] retry with exponential backoff and a strict correction prompt
+  -   [x] disclose remaining context/evidence budget on retry
+  -   [x] record contract-failure cost and feed it into the policy reward
+
 
