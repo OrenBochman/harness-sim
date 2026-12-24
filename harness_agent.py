@@ -12,6 +12,7 @@ synthetic JSONL fixture only.
 from __future__ import annotations
 
 import argparse
+import ast
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -100,22 +101,31 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
     elif action == 'update_baml':
         if target.name not in {'harness.contracts.py', 'baml_contracts.py', 'plan_contract.py'}:
             raise ValueError('update_baml must target a contract module')
-    if action == 'add_plugin':
-        if not target.parts:
-            raise ValueError('add_plugin requires a module target')
-        if target.suffix != '.py':
-            target = target.with_suffix('.py')
-    new_path = Path(repo).resolve() / target
+    repo_root = Path(repo).resolve()
+    if action == 'add_plugin' and target != Path('plugins.py'):
+        requested = Path(target.name)
+        stem = requested.stem if requested.suffix else requested.name
+        stem = re.sub(r'\W+', '_', stem).strip('_')
+        if not stem:
+            raise ValueError('add_plugin requires a usable module name')
+        target = Path('harness') / f'{stem}.py'
+    new_path = repo_root / target
     if action == 'add_plugin' and not new_path.is_file():
-        if target.suffix != '.py' or not target.parts:
+        if target.suffix != '.py':
             raise ValueError('new plugins must be Python modules')
         content = str(update.get('new', ''))
         if not content.strip():
             raise ValueError('new plugin content is empty')
         if not content.endswith('\n'):
             content += '\n'
+        try:
+            ast.parse(content)
+        except SyntaxError as exc:
+            raise ValueError(f'new plugin content must be valid Python (line {exc.lineno})') from exc
         return ''.join(difflib.unified_diff(
             [], content.splitlines(True), fromfile='/dev/null', tofile=f'b/{target}', n=3))
+    if action == 'add_plugin' and target != Path('plugins.py'):
+        raise ValueError('add_plugin module already exists; use update_plugin or edit_file')
     edit = EditProposal(file=str(target), old=str(update.get('old', '')),
                         new=str(update.get('new', '')), reason=str(update.get('reason', '')))
     return edit_to_diff(repo, edit)
@@ -321,12 +331,32 @@ class HarnessPatchAgent:
                                      capture_output=True, text=True)
             if applied.returncode:
                 return False, applied.stderr.strip() or "patch application failed"
+            for name in self._files(proposal.patch):
+                if Path(name).suffix != '.py':
+                    continue
+                try:
+                    ast.parse((work / name).read_text())
+                except SyntaxError as exc:
+                    return False, (f"Python syntax error in {name} line {exc.lineno}: "
+                                   f"{exc.msg}")
             try:
                 result = subprocess.run(list(self.test_command), cwd=work,
                                         capture_output=True, text=True, timeout=180)
             except subprocess.TimeoutExpired:
                 return False, "synthetic harness test suite exceeded 180 seconds"
-            return result.returncode == 0, (result.stdout + result.stderr)[-2000:]
+            output = result.stdout + result.stderr
+            if result.returncode:
+                failed = re.findall(r"^(?:FAIL|ERROR): ([^\r\n]+)", output, re.M)
+                summary = re.findall(r"^(FAILED \([^\r\n]+\)|OK(?: \([^\r\n]+\))?)$", output, re.M)
+                detail = "test suite failed"
+                if summary:
+                    detail += ": " + summary[-1]
+                if failed:
+                    detail += "; cases: " + "; ".join(failed[:8])
+                    if len(failed) > 8:
+                        detail += f"; plus {len(failed)-8} more"
+                return False, detail
+            return True, output[-2000:]
         finally:
             shutil.rmtree(work.parent, ignore_errors=True)
 
@@ -467,15 +497,19 @@ class HarnessImprovementLoop:
                   "(modify an existing plugin), add_plugin (add a plugin implementation or "
                   "registration), update_config (modify harness.runtime.yaml), update_baml "
                   "(modify a contract module), and edit_file (a small supporting harness edit). "
-                  "target is a repository-relative path. old and new must be exact current text "
+                  "target is a repository-relative path except add_plugin, where target is a module name. "
+                  "For edits, old and new must be exact current text "
                   "snippets and must differ; the harness creates the unified diff itself. "
                   "Do not return Markdown or a diff. "
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
                   "requires a change. For update_plugin, target plugins.py or an existing module "
-                  "under harness/. For add_plugin, target a relative .py module in the source tree; "
-                  "root-level and harness/ modules are preferred. Never target data, books, "
-                  "references, experiments, run output, or vendored assets. If editing an "
+                  "under harness/. For add_plugin, provide a module name; the harness places new "
+                  "Python modules under harness/ automatically. Never create a root-level "
+                  "harness.py, because it shadows the harness/ package. Never put YAML or other "
+                  "configuration text in a .py module; use update_config with "
+                  "harness.runtime.yaml for configuration. Never target data, books, references, "
+                  "experiments, run output, or vendored assets. If editing an "
                   "existing file, old must match exactly once.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
