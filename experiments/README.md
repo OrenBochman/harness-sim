@@ -24,6 +24,10 @@ and use --no-web on subsequent runs.
 ./experiment run --book 14 --model both --attempts 160 --memory one --no-web
 ```
 
+If a dashboard is already running in another terminal, add `--no-web` to a
+resume or handoff command as well. The study shares run files with the
+existing viewer and does not need a second dashboard server.
+
 Use Ctrl-C in the runner to stop and retain partial scores. Closing the
 browser does not stop the runner. Close the watch process with Ctrl-C.
 For unattended execution on Linux, launch from your own shell with

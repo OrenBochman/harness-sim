@@ -329,15 +329,27 @@ class RepairSafetyPlugin:
 
 
 class PolicyPlugin:
-    """Swappable policy boundary; graceful hopper is the current policy."""
+    """Swappable model policy with bounded, checkpointed state."""
     def __init__(self, context: Any, options: dict[str, Any]):
         import hopper
         self.context = context
         self.policy_name = options.get('policy', 'graceful_hopper')
-        if self.policy_name != 'graceful_hopper':
+        if self.policy_name not in {'graceful_hopper', 'sticky_hopper'}:
             raise ValueError(f'unknown policy: {self.policy_name}')
-        self.policy = hopper.GracefulHopper(options.get('models', ()),
-                                            seed=int(options.get('seed', 0)))
+        cls = (hopper.StickyHopper if self.policy_name == 'sticky_hopper'
+               else hopper.GracefulHopper)
+        self.policy = cls(options.get('models', ()),
+                          seed=int(options.get('seed', 0)),
+                          **({'half_life': options.get('half_life', 30)}
+                             if self.policy_name == 'sticky_hopper' else {}))
+        self.state_path = (Path(options['folder']) / 'hopper-state.json'
+                           if options.get('folder') else None)
+        self.observations = 0
+        if self.state_path and self.state_path.is_file() and hasattr(self.policy, 'load_state'):
+            try:
+                self.policy.load_state(json.loads(self.state_path.read_text()))
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                pass
         self.last_decision = None
 
     def choose(self, candidates, forecast=None, current=None):
@@ -375,6 +387,11 @@ class PolicyPlugin:
         from harness.policy import PolicyOutcome
         outcome = PolicyOutcome(model, bool(win), float(seconds or 0), bool(switched))
         result = self.policy.observe(model, win, seconds, switched)
+        self.observations += 1
+        if self.state_path and self.observations % 20 == 0 and hasattr(self.policy, 'state'):
+            temp = self.state_path.with_suffix('.json.tmp')
+            temp.write_text(json.dumps(self.policy.state(), sort_keys=True))
+            temp.replace(self.state_path)
         if self.last_decision is not None:
             self.last_decision['outcome'] = outcome.record()
         return result

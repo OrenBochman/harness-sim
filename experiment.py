@@ -21,7 +21,14 @@ def monitor(port, browser):
     try:
         server = dashboard.listen(port)
     except OSError:
-        server = dashboard.listen(0)
+        # A standalone ``experiment watch`` may already own the port. Do not
+        # create a second random-port dashboard during handoff/resume: the
+        # study shares run artifacts with the existing viewer, so it can
+        # continue without starting another server.
+        print(f'Dashboard port {port} is already in use; using the existing monitor.',
+              flush=True)
+        yield
+        return
     url = f'http://127.0.0.1:{server.server_port}/'
     print(f'Dashboard  {url}')
     with server:
@@ -117,6 +124,8 @@ def main():
     meta.add_argument('--harness-models',default='qwen3.5:9b,robit/ornith:9b,qwen2.5-coder:7b,gemma4:e4b,qwen3.5:4b,qwen2.5-coder:1.5b,codegemma:2b',
                       help='Comma-separated adaptive harness model pool')
     meta.add_argument('--harness-threshold',type=int,default=3,help='Repeated SIM requests before proposing a harness patch')
+    meta.add_argument('--thompson-half-life',type=float,default=None,
+                      help='Discounted Thompson half-life in policy uses (default 30)')
     meta.add_argument('--embed-model',help='Optional local Ollama model for batched SIM embeddings')
     meta.add_argument('--functions', action='store_true',help='Generate one helper per attempt')
     meta.add_argument('--solve',type=int,help='Prioritize this book, then work through unsolved books. 0 returns to trials')

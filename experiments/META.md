@@ -147,6 +147,24 @@ same checkpoint. If already paused, it resumes immediately.
 ./experiment meta --resume --handoff --functions --open
 ```
 
+When following an already-open dashboard, use `--no-web` on the handoff to
+avoid starting a duplicate monitor:
+
+```sh
+./experiment meta --resume --handoff --handoff-model qwen2.5-coder:1.5b --no-web
+```
+
+For model routing, discounted Thompson sampling uses a 30-use half-life by
+default. Short studies can forget faster; long meta studies can retain more
+history:
+
+```bash
+./experiment meta --resume --thompson-half-life 10 --no-web
+```
+
+The setting is stored in `run.json` and the bounded hopper checkpoint, so a
+resume keeps the same discount unless explicitly changed.
+
 Keep the terminal open or launch in the background with nohup. Use the
 printed URL even if another monitor is running. A pending comparison
 finishes under the old mode. Function mode starts with the next new pair

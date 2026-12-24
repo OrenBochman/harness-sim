@@ -10,6 +10,7 @@ import re
 import random
 import shutil
 import signal
+import threading
 from time import monotonic, sleep
 from urllib.error import URLError
 
@@ -31,7 +32,83 @@ def save(path, value):
     tmp.replace(path)
 
 
+def request_handoff(folder, model):
+    """Request a model switch without starting a second study process."""
+    path = folder/'handoff-request.json'
+    save(path, dict(model=model, requested_at=datetime.now().isoformat()))
+    return path
+
+
+def apply_handoff_request(study, folder, config, report):
+    path = folder/'handoff-request.json'
+    if not path.is_file():
+        return False
+    try:
+        request = json.loads(path.read_text())
+        model = request['model']
+        if not isinstance(model, str) or not model:
+            raise ValueError('invalid handoff model')
+        study.models = (model,)
+        config['models'] = [model]
+        config['handoff_model'] = model
+        if model not in study.controllers:
+            study.controllers[model] = Controller(
+                sim.POLICIES, 'one', 1024 if 'gemma' in model else 560, False, True)
+        save(folder/'run.json', config)
+        save(folder/'handoff-applied.json', dict(**request, applied_at=datetime.now().isoformat()))
+        path.unlink(missing_ok=True)
+        report(f'Handoff applied · {model} · next attempt uses the new model')
+        return True
+    except (OSError, TypeError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        report(f'Handoff request rejected · {type(exc).__name__}')
+        path.unlink(missing_ok=True)
+        return False
+
+
 CREDIT_VERSION = 'useful-novelty-v2'
+
+
+class StartupHeartbeat:
+    """Independent progress signal while resume reconstructs study state."""
+    def __init__(self, folder, report, interval=5):
+        self.path = folder/'startup-heartbeat.json'
+        self.report = report
+        self.interval = interval
+        self.phase = 'starting'
+        self.replayed = 0
+        self.started = monotonic()
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, name='resume-heartbeat', daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def set_phase(self, phase):
+        self.phase = phase
+
+    def count(self, count):
+        self.replayed = count
+
+    def _emit(self):
+        elapsed = round(monotonic() - self.started, 1)
+        payload = dict(phase=self.phase, elapsed_seconds=elapsed,
+                       replayed_attempts=self.replayed,
+                       pid=os.getpid(), timestamp=datetime.now().isoformat())
+        try:
+            self.path.write_text(json.dumps(payload))
+            self.report(f"Startup heartbeat · {self.phase} · {elapsed:.1f}s · "
+                        f"replayed {self.replayed}")
+        except OSError:
+            pass
+
+    def _run(self):
+        while not self.stop_event.wait(self.interval):
+            self._emit()
+
+    def stop(self):
+        self._emit()
+        self.stop_event.set()
+        self.thread.join(timeout=1)
 
 
 def assign_credit(record, baseline):
@@ -124,11 +201,23 @@ def load_book(n, identity):
 class Study:
     def __init__(self, folder, config, report):
         self.folder, self.config, self.report = folder, config, report
+        heartbeat = StartupHeartbeat(folder, report)
+        heartbeat.start()
+        self.startup_heartbeat = heartbeat
         self.coder_learning = LearningLedger(folder/'coder-learning.jsonl', 'coder')
         self.harness_learning = LearningLedger(folder/'harness-learning.jsonl', 'harness')
         self.memory = Memory(config.get('portfolio',False))
         self.methods = METHODS + (('portfolio',) if self.memory.portfolio else ())
-        self.memory.import_runs(folder.parent, folder)
+        fast_checkpoint = config.get('fast_handoff') and self._resume_snapshot_available()
+        if fast_checkpoint:
+            heartbeat.set_phase('loading resume checkpoint')
+            self.report('Startup · loading resume checkpoint')
+        else:
+            heartbeat.set_phase('loading completed-run memory index')
+            self.report('Startup · loading completed-run memory index')
+            self.memory.import_runs(folder.parent, folder)
+        heartbeat.set_phase('constructing policy state')
+        self.report('Startup · constructing policy state')
         self.models = config['models']
         self.controllers = {m: Controller(sim.POLICIES,'one',1024 if 'gemma' in m else 560,
                                           False,True) for m in self.models}
@@ -153,10 +242,23 @@ class Study:
         self.rescored = 0
         self.investigations = json.loads(read(folder/'issues'/'index.json') or '{}')
         self.research = None
+        if config.get('fast_handoff') and self._restore_resume_snapshot():
+            if config.get('learn'):
+                from learning_trial import Research
+                self.research = Research(self)
+            heartbeat.set_phase('ready-from-checkpoint')
+            heartbeat.stop()
+            self.report(f'Startup · resumed from checkpoint at attempt {self.turn}')
+            return
         if config.get('learn'):
             from learning_trial import Research
             self.research = Research(self)
+        replayed = 0
         for r in records(folder/'scores.jsonl'):
+            replayed += 1
+            heartbeat.count(replayed)
+            if replayed % 500 == 0:
+                self.report(f'Startup · replayed {replayed} historical attempts')
             if not r.get('learning') and r.get('credit_version') != CREDIT_VERSION:
                 self.rescored += 1
                 baseline = (self.last['pair_baseline'] if r['pair_end']
@@ -175,11 +277,121 @@ class Study:
                         False, True)
                 self.controllers[model].review(r)
             self.commit(r)
+        self.report(f'Startup · replay complete ({replayed} attempts)')
         self.report(f'Historical credit {CREDIT_VERSION} · {self.rescored} earlier scores recalculated')
         if self.research:
             self.report('Adaptive edits · incumbent-v3 after any pending pair')
         self.report(f"Loaded {sum(map(len,self.memory.groups.values()))} SIM candidates · "
                     f"{len(config['sources'])} books · {self.turn} previous attempts")
+        heartbeat.set_phase('ready')
+        heartbeat.stop()
+
+    def _resume_snapshot(self):
+        return dict(schema=1, score_id=self.turn, counts=dict(self.counts),
+                    winners=self.winners, best=self.best, requests=self.requests,
+                    bad=sorted(self.bad), last=self.last, pairs=self.pairs,
+                    delta=self.delta, pair_wins=self.pair_wins,
+                    block_seconds=self.block_seconds, block_credit=self.block_credit,
+                    block_count=self.block_count, turn=self.turn, block=self.block,
+                    suite=self.suite, modular=self.modular,
+                    edit_counts=dict(self.edit_counts), rejected=self.rejected,
+                    times=dict(self.times), pulls=dict(self.pulls),
+                    last_mode=self.last_mode, model_stats={k:list(v) for k,v in self.model_stats.items()},
+                    retrieval={k:list(v) for k,v in self.retrieval.items()},
+                    memory_groups=self.memory.groups,
+                    memory_sequence=self.memory.sequence,
+                    memory_evidence=[dict(key=list(k), value=list(v))
+                                     for k,v in self.memory.evidence.items()])
+
+    def _resume_snapshot_available(self):
+        try:
+            snapshot = json.loads(read(self.folder/'resume-snapshot.json') or '{}')
+            if snapshot.get('schema') == 1 and bool(snapshot.get('score_id')):
+                return True
+            progress = json.loads(read(self.folder/'progress.json') or '{}')
+            return bool(progress.get('attempts'))
+        except (OSError, TypeError, ValueError):
+            return False
+
+    def write_resume_snapshot(self):
+        save(self.folder/'resume-snapshot.json', self._resume_snapshot())
+
+    def _restore_resume_snapshot(self):
+        try:
+            snapshot = json.loads(read(self.folder/'resume-snapshot.json') or '{}')
+            summary_fallback = False
+            if snapshot.get('schema') != 1 or not snapshot.get('score_id'):
+                summary_fallback = True
+                progress = json.loads(read(self.folder/'progress.json') or '{}')
+                if not progress.get('attempts'):
+                    return False
+                snapshot = dict(
+                    schema=1, score_id=progress['attempts'],
+                    counts=progress.get('counts', {}),
+                    winners=progress.get('winners', {}), best=progress.get('best', {}),
+                    requests={}, bad=progress.get('skipped', []),
+                    pairs=progress.get('pairs', 0), delta=progress.get('mean_test_delta', 0),
+                    pair_wins=progress.get('test_wins', 0), turn=progress['attempts'],
+                    block=0, suite={}, modular=progress.get('modular', {}),
+                    edit_counts={}, rejected=progress.get('fast_failures', 0),
+                    times=progress.get('model_seconds', {}), pulls=progress.get('pulls', {}),
+                    last_mode={}, model_stats={}, retrieval={}, memory_groups={},
+                    memory_sequence=0, memory_evidence=[])
+                last = self._last_score()
+                snapshot['last'] = last
+            self.counts = Counter({int(k):v for k,v in snapshot.get('counts',{}).items()})
+            self.winners = {int(k):v for k,v in snapshot.get('winners',{}).items()}
+            self.best = {int(k):v for k,v in snapshot.get('best',{}).items()}
+            self.requests = {int(k):v for k,v in snapshot.get('requests',{}).items()}
+            self.bad = set(snapshot.get('bad',[]))
+            self.last = snapshot.get('last')
+            self.pairs = snapshot.get('pairs',0)
+            self.delta = snapshot.get('delta',0.)
+            self.pair_wins = snapshot.get('pair_wins',0)
+            self.block_seconds = snapshot.get('block_seconds',0)
+            self.block_credit = snapshot.get('block_credit',0)
+            self.block_count = snapshot.get('block_count',0)
+            self.turn = snapshot['turn']
+            self.block = snapshot.get('block',0)
+            self.suite = {int(k):v for k,v in snapshot.get('suite',{}).items()}
+            self.modular = {int(k):v for k,v in snapshot.get('modular',{}).items()}
+            self.edit_counts = Counter({int(k):v for k,v in snapshot.get('edit_counts',{}).items()})
+            self.rejected = snapshot.get('rejected',0)
+            self.times = Counter(snapshot.get('times',{}))
+            self.pulls = Counter(snapshot.get('pulls',{}))
+            self.last_mode = snapshot.get('last_mode',{})
+            self.model_stats = defaultdict(lambda:[0,0.],
+                                           {k:list(v) for k,v in snapshot.get('model_stats',{}).items()})
+            self.retrieval = defaultdict(lambda:[0,0.],
+                                        {k:list(v) for k,v in snapshot.get('retrieval',{}).items()})
+            self.memory.groups = snapshot.get('memory_groups',{})
+            for group in self.memory.groups.values():
+                for item in group.values():
+                    item['tokens'] = Counter(item.get('tokens',{}))
+            self.memory.sequence = snapshot.get('memory_sequence',0)
+            self.memory.evidence = {tuple(item['key']):tuple(item['value'])
+                                    for item in snapshot.get('memory_evidence',[])}
+            if summary_fallback:
+                self.report('Startup · restored compact progress summary (no full replay)')
+            return True
+        except (OSError, TypeError, ValueError, KeyError, SyntaxError):
+            return False
+
+    def _last_score(self):
+        path = self.folder/'scores.jsonl'
+        try:
+            with path.open('rb') as stream:
+                stream.seek(0, 2)
+                stream.seek(max(0, stream.tell()-131072))
+                lines = stream.read().decode(errors='replace').splitlines()
+            for line in reversed(lines):
+                try:
+                    return json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+        except OSError:
+            pass
+        return None
 
     def commit(self, r):
         n, model = r['book'],r['model']
@@ -462,6 +674,7 @@ class Study:
         event('harness',**record['harness'],test_delta=record['test_delta'])
         print(json.dumps(record),file=log,flush=True)
         self.commit(record)
+        self.write_resume_snapshot()
         save(self.folder/'progress.json',self.summary())
         self.report(f"#{i} · {record.get('exact_entries',0)}/{len(self.task[1])} exact · "
                     f"{record['harness']['problem']} · reward {record['reward']:.3f} · "
@@ -482,6 +695,11 @@ def run(args, monitor):
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
+            if args.handoff and getattr(args, 'handoff_model', None):
+                request_handoff(folder, args.handoff_model)
+                print(f'Handoff requested · {args.handoff_model} · active study will apply it at the next boundary',
+                      flush=True)
+                return 0
             if not args.handoff:
                 raise
             print('Pausing the active study after its current attempt. Waiting for the lock…',flush=True)
@@ -525,6 +743,8 @@ def run(args, monitor):
             config['harness_models'] = ([configured_model] if configured_model and configured_model != 'auto'
                                        else configured_pool)
             config['harness_threshold'] = max(1, getattr(args,'harness_threshold',3))
+        if getattr(args, 'thompson_half_life', None) is not None:
+            config['thompson_half_life'] = args.thompson_half_life
         if getattr(args,'rewind',None) is not None:
             config['rewind'] = args.rewind
             if args.rewind and config.get('parser_tokens') not in ('constrained','boundary'):
@@ -541,6 +761,8 @@ def run(args, monitor):
         if getattr(args,'handoff_model',None):
             config['models'] = (args.handoff_model,)
             config['handoff_model'] = args.handoff_model
+        if getattr(args, 'handoff', False):
+            config['fast_handoff'] = True
         if getattr(args, 'runtime_config', None):
             config['runtime_config'] = args.runtime_config
         if getattr(args,'hopper',False):
@@ -622,6 +844,7 @@ def run(args, monitor):
                         model=config.get('harness_model'),
                         models=config.get('harness_models'),
                         threshold=config.get('harness_threshold',3),
+                        thompson_half_life=config.get('thompson_half_life',30),
                         report=report)
                 if config.get('solve'):
                     from solve_mode import Solver
@@ -647,6 +870,7 @@ def run(args, monitor):
                                 break
                         else:
                             study.attempt(log,events)
+                        apply_handoff_request(study, folder, config, report)
                         study.close_intervention_measurements()
                         if harness_loop and study.last and study.last.get('end_block'):
                             intervention = harness_loop.run(

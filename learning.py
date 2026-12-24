@@ -158,7 +158,9 @@ def probe(pages, kind):
 
 
 class Policy:
-    def __init__(self):
+    def __init__(self, half_life=30):
+        if float(half_life) <= 0:
+            raise ValueError('half_life must be positive')
         self.code = Linear()
         self.cards = Linear()
         self.beta = defaultdict(lambda:[0,0])
@@ -168,9 +170,24 @@ class Policy:
         self.splits = defaultdict(list)
         self.tests = defaultdict(lambda:[0,0.])
         self.visits = Counter()
+        # Half-life is 30 policy uses.  Aging is lazy per arm, so observe and
+        # draw never replay or scan the historical attempt ledger.
+        self.beta_half_life = float(half_life)
+        self.beta_decay = 2 ** (-1 / self.beta_half_life)
+        self._beta_clock = 0
+        self._beta_seen = Counter()
+
+    def _age_beta(self, k):
+        elapsed = self._beta_clock - self._beta_seen[k]
+        if elapsed:
+            factor = self.beta_decay ** elapsed
+            self.beta[k][0] *= factor
+            self.beta[k][1] = (self.beta[k][1] * factor)
+            self._beta_seen[k] = self._beta_clock
+        return self.beta[k]
 
     def draw(self, k, rng):
-        wins, tries = self.beta[k]
+        wins, tries = self._age_beta(k)
         return rng.betavariate(1+wins, 1+tries-wins)
 
     def choose(self, n, current, rng):
@@ -213,12 +230,15 @@ class Policy:
         n, role = r['book'],r['helper']
         win = r['improvement']>0
         self.visits[n] += 1
+        self._beta_clock += 1
         self.last[n] = r['id']
         self.stale[n] = 0 if win else self.stale[n]+1
         for k in [('target',r['cause'],role),('prompt',r['cause'],r.get('prompt_strategy',r['mutation'])),
                   ('idea',n,r['hypothesis']),('model',role,r['model'])]:
-            self.beta[k][0] += int(win)
-            self.beta[k][1] += 1
+            wins, tries = self._age_beta(k)
+            wins += int(win)
+            tries += 1
+            self.beta[k][0], self.beta[k][1] = wins, tries
         if not win:
             self.causes[r['cause']] += 1
         stage = r.get('reject_stage')
@@ -263,6 +283,7 @@ class Policy:
         lines.extend(['```','','| Symptom | Helper | Improved / tried | Predictive probability |',
                       '|---|---|---:|---:|'])
         for k,(wins,tries) in sorted(self.beta.items()):
+            wins,tries = self._age_beta(k)
             if k[0]=='target' and tries:
                 lines.append(f'| {k[1]} | {k[2]} | {wins}/{tries} | {(wins+1)/(tries+2):.1%} |')
         lines.extend(['','## Suggested hypotheses',''])

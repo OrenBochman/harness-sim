@@ -117,3 +117,55 @@ class TestMeta(TestCase):
         self.assertFalse(memory.evidence)
         memory.observe(dict(record,pair_end=True))
         self.assertEqual(memory.evidence[('X','hash')],(0,1))
+
+    def test_memory_index_reuses_unchanged_completed_runs(self):
+        from meta_memory import Memory
+        with TemporaryDirectory() as root:
+            root = Path(root)
+            old = root/'old'
+            old.mkdir()
+            (old/'complete').write_text('1')
+            (old/'initial.txt').write_text('Common elements: h1')
+            (old/'scores.jsonl').write_text(json.dumps({
+                'id': 1, 'layout': 'L', 'book': 1, 'reward': .5,
+                'returned': 1, 'passed': True})+'\n')
+            current = root/'current'
+            current.mkdir()
+            first = Memory()
+            first.import_runs(root, current)
+            self.assertTrue((current/'memory-index.json').is_file())
+            second = Memory()
+            second.import_runs(root, current)
+            self.assertEqual(second.groups, first.groups)
+
+    def test_fast_handoff_restores_progress_without_replaying_scores(self):
+        with TemporaryDirectory() as root:
+            from meta_trial import Study
+            folder = Path(root)
+            (folder/'progress.json').write_text(json.dumps({
+                'attempts': 42, 'winners': {'1': {'id': 9, 'reward': .8}},
+                'best': {'1': .8}, 'model_seconds': {}, 'pulls': {},
+                'skipped': [], 'pairs': 2, 'test_wins': 1,
+                'mean_test_delta': .1, 'modular': {}, 'fast_failures': 0}))
+            messages = []
+            study = Study(folder, dict(meta=True, fast_handoff=True,
+                                       models=('small',), sources={'1': 'synthetic'}),
+                          messages.append)
+            self.assertEqual(study.turn, 42)
+            self.assertEqual(study.winners[1]['id'], 9)
+            self.assertTrue(any('compact progress summary' in m for m in messages))
+
+    def test_handoff_request_is_applied_at_boundary(self):
+        from meta_trial import apply_handoff_request, request_handoff
+        from types import SimpleNamespace
+        with TemporaryDirectory() as root:
+            folder = Path(root)
+            request_handoff(folder, 'small')
+            study = SimpleNamespace(models=('large',), controllers={})
+            config = {'models': ['large']}
+            messages = []
+            self.assertTrue(apply_handoff_request(study, folder, config, messages.append))
+            self.assertEqual(study.models, ('small',))
+            self.assertEqual(config['models'], ['small'])
+            self.assertFalse((folder/'handoff-request.json').exists())
+            self.assertTrue((folder/'handoff-applied.json').is_file())

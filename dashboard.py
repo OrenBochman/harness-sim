@@ -294,7 +294,7 @@ def snapshot_signature(folder):
     """Files which can affect the JSON returned to a browser poll."""
     paths = [folder/'run.json', folder/'scores.jsonl', folder/'progress.json',
              folder/'issues'/'index.json', folder/'run.log', folder/'runtime-events.jsonl',
-             folder/'harness-learning.jsonl', ROOT/'.meta.lock']
+             folder/'harness-learning.jsonl', folder/'startup-heartbeat.json', ROOT/'.meta.lock']
     mutation = ROOT/'mutations'/'latest'
     if mutation.is_symlink() or mutation.is_dir():
         paths.extend((mutation/'snapshot.json', mutation/'testgen.jsonl'))
@@ -413,7 +413,13 @@ def snapshot(name='', number='', value=''):
         extra['mutations'] = mutation_snapshot(folder)
     events = runtime_events(folder)
     interventions = intervention_records(folder)
+    heartbeat = {}
+    try:
+        heartbeat = json.loads(read(folder/'startup-heartbeat.json') or '{}')
+    except (TypeError, ValueError):
+        pass
     result = dict(analytics=extra, runtimeEvents=events, interventions=interventions,
+                  startupHeartbeat=heartbeat,
                   progress=progress,
                   runs=[d.name for d in folders], name=folder.name, status=status, total=total,
                   meta=meta, rows=rows, current=current, notes=notes,

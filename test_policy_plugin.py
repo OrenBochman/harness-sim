@@ -15,6 +15,12 @@ class PolicyPluginTests(unittest.TestCase):
         self.assertEqual(policy.decision()['chosen'], 'fast')
         self.assertEqual(policy.decision()['policy'], 'graceful_hopper')
 
+    def test_sticky_hopper_is_configurable(self):
+        from plugins import PolicyPlugin
+        policy = PolicyPlugin(None, {'policy': 'sticky_hopper', 'models': ['a', 'b'],
+                                     'half_life': 4})
+        self.assertEqual(policy.policy.posterior.decay, 2 ** (-1 / 4))
+
     def test_shared_state_action_outcome_interface_is_replayable(self):
         ctx = Context()
         ctx.plugin('plugins:policy_plugin', {'models': ('fast', 'slow'), 'seed': 2})

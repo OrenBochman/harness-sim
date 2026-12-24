@@ -13,6 +13,14 @@ import sim_trial as sim
 
 
 class TestExperiment(unittest.TestCase):
+    def test_monitor_reuses_existing_port(self):
+        with patch.object(experiment.dashboard, 'listen', side_effect=OSError), \
+             patch('builtins.print') as output:
+            with experiment.monitor(8765, False):
+                pass
+        output.assert_called_once()
+        self.assertIn('using the existing monitor', output.call_args.args[0])
+
     def test_single_message(self):
         experience = dict(idea='idea', returned=1, precision=1, recall=1, definition_f1=1,
                           exact_entries=1, duplicate=False, code='#'+'x'*2000+'\ndef extract(pages): return []')

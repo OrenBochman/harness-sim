@@ -112,7 +112,7 @@ def propose(model, prompt, role, parts, policy, seen, book, seed, temp, strategy
 class Research:
     def __init__(self, study):
         self.study = study
-        self.policy = L.Policy()
+        self.policy = L.Policy(study.config.get('thompson_half_life', 30))
         self.hurdle = hurdle.Hurdle()
         self.team = Collaboration()
         mode = study.config.get('parser_tokens')

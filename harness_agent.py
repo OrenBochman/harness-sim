@@ -351,7 +351,8 @@ class HarnessImprovementLoop:
 
     def __init__(self, repo: str | Path, *, model: str | None = None,
                  models: Iterable[str] | None = None, threshold: int = 3,
-                 report: Callable[[str], None] | None = None):
+                 report: Callable[[str], None] | None = None,
+                 thompson_half_life: float = 30):
         self.repo = Path(repo).resolve()
         self.model = model
         chosen = tuple(dict.fromkeys(m for m in (models or ()) if m))
@@ -362,7 +363,8 @@ class HarnessImprovementLoop:
         self.repair_context = Context()
         self.repair_context.plugin('plugins:repair_safety_plugin', {'agent': self.agent})
         self.repair_safety = self.repair_context.get('repair_safety_plugin')
-        self.hopper = hopper.GracefulHopper(self.models, seed=29)
+        self.hopper = hopper.StickyHopper(self.models, seed=29,
+                                          half_life=thompson_half_life)
         self.current_model: str | None = None
         self.last_prompt = ""
         self.last_answer = ""
@@ -371,6 +373,32 @@ class HarnessImprovementLoop:
         self.retry_after: dict[str, int] = {}
         self.retry_count: Counter[str] = Counter()
         self.max_retries = 5
+        self._hopper_state_path: Path | None = None
+        self._hopper_observations = 0
+
+    def _load_hopper_state(self, scores_path: str | Path) -> None:
+        path = Path(scores_path).resolve().parent / "hopper-state.json"
+        if self._hopper_state_path == path:
+            return
+        self._hopper_state_path = path
+        if path.is_file():
+            try:
+                self.hopper.load_state(json.loads(path.read_text()))
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                self.report("Hopper state unreadable; starting with fresh policy state")
+
+    def _checkpoint_hopper(self) -> None:
+        if not self._hopper_state_path or self._hopper_observations % 20:
+            return
+        path = self._hopper_state_path
+        temp = path.with_suffix(path.suffix + ".tmp")
+        temp.write_text(json.dumps(self.hopper.state(), sort_keys=True))
+        temp.replace(path)
+
+    def _observe_hopper(self, model, win, seconds, switched):
+        self.hopper.observe(model, win, seconds, switched=switched)
+        self._hopper_observations += 1
+        self._checkpoint_hopper()
 
     def _context(self) -> str:
         names = ("meta_trial.py", "solve_mode.py", "hopper.py", "dashboard.py",
@@ -444,6 +472,7 @@ class HarnessImprovementLoop:
             block: int = 0, sim_path: str | Path | None = None) -> dict[str, Any]:
         if not checkpoint:
             return {"status": "waiting", "restart_required": False, "seconds": 0.0}
+        self._load_hopper_state(scores_path)
         requests = sorted(collect_requests(scores_path), key=lambda r: (-r.count, str(r.source_attempt)))
         request = next((r for r in requests
                         if r.count >= self.threshold
@@ -456,7 +485,9 @@ class HarnessImprovementLoop:
             return {"status": "pending_model", "request_id": request.request_id,
                     "restart_required": False, "seconds": 0.0}
         started = monotonic()
+        previous_model = self.current_model
         model = self.hopper.choose(self.models, current=self.current_model)
+        switched = previous_model is not None and model != previous_model
         self.current_model = model
         previous = ""
         if self.retry_count[request.request_id]:
@@ -464,7 +495,7 @@ class HarnessImprovementLoop:
         try:
             patch = self._generate(request, model, previous)
         except (HTTPError, URLError, TimeoutError, ConnectionError, ValueError) as exc:
-            self.hopper.observe(model, False, monotonic() - started)
+            self._observe_hopper(model, False, monotonic() - started, switched)
             self.retry_count[request.request_id] += 1
             reason = f"harness model/contract error {type(exc).__name__}"
             if isinstance(exc, HTTPError):
@@ -477,7 +508,7 @@ class HarnessImprovementLoop:
                     "reason": reason, "retry_block": block + 1, "restart_required": False,
                     "seconds": round(monotonic() - started, 4)}
         if not patch:
-            self.hopper.observe(model, False, monotonic() - started)
+            self._observe_hopper(model, False, monotonic() - started, switched)
             self.retry_count[request.request_id] += 1
             reason = "model returned no unified diff"
             self.retry_after[request.request_id] = block + 1
@@ -491,7 +522,7 @@ class HarnessImprovementLoop:
         try:
             path = self.repair_safety.promote(request.request_id, proposal)
         except (ValueError, RuntimeError) as exc:
-            self.hopper.observe(model, False, monotonic() - started)
+            self._observe_hopper(model, False, monotonic() - started, switched)
             self.report(f"Harness patch rejected for {request.request_id} via {model}: {exc}")
             self.retry_count[request.request_id] += 1
             reason = str(exc)
@@ -502,7 +533,7 @@ class HarnessImprovementLoop:
             return {"status": status, "request_id": request.request_id,
                     "reason": reason, "retry_block": block + 1, "restart_required": False,
                     "seconds": round(monotonic() - started, 4)}
-        self.hopper.observe(model, True, monotonic() - started)
+        self._observe_hopper(model, True, monotonic() - started, switched)
         self.handled.add(request.request_id)
         self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; resume required")
         return {"status": "promoted", "request_id": request.request_id,

@@ -85,11 +85,33 @@ class Memory:
             del group[min(group, key=lambda k:group[k]['reward'])]
 
     def import_runs(self, root, current):
-        for folder in sorted(root.iterdir()):
-            if folder == current or folder.is_symlink() or not folder.is_dir():
-                continue
-            if not (read(folder/'complete') or read(folder/'stopped')):
-                continue
+        folders = [folder for folder in sorted(root.iterdir())
+                   if folder != current and not folder.is_symlink() and folder.is_dir()
+                   and (read(folder/'complete') or read(folder/'stopped'))]
+        manifest = []
+        for folder in folders:
+            path = folder/'scores.jsonl'
+            try:
+                stat = path.stat()
+                manifest.append([folder.name, stat.st_mtime_ns, stat.st_size])
+            except OSError:
+                manifest.append([folder.name, None, None])
+        cache_path = current/'memory-index.json'
+        if cache_path.is_file():
+            try:
+                cached = json.loads(cache_path.read_text())
+                if cached.get('schema') == 1 and cached.get('manifest') == manifest:
+                    self.groups = cached.get('groups', {})
+                    for group in self.groups.values():
+                        for item in group.values():
+                            item['tokens'] = Counter(item.get('tokens', {}))
+                    self.sequence = cached.get('sequence', 0)
+                    self.evidence = {tuple(item['key']): tuple(item['value'])
+                                     for item in cached.get('evidence', [])}
+                    return
+            except (OSError, TypeError, ValueError, KeyError):
+                pass
+        for folder in folders:
             base = read(folder/'initial.txt')
             for r in records(folder/'scores.jsonl'):
                 self.observe(r)
@@ -97,6 +119,14 @@ class Memory:
                     base = read(folder/f"book-{int(r['book'])}.txt")
                 if base:
                     self.add(folder, r, signature(base), base)
+        payload = dict(schema=1, manifest=manifest, portfolio=self.portfolio,
+                       sequence=self.sequence, groups=self.groups,
+                       evidence=[dict(key=list(key), value=list(value))
+                                 for key, value in self.evidence.items()])
+        try:
+            cache_path.write_text(json.dumps(payload))
+        except (OSError, TypeError, ValueError):
+            pass
 
     def select(self, method, layout, query, rng):
         self.lane = None

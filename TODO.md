@@ -36,7 +36,9 @@
   graceful hopper to it while preserving the existing choose/observe API and
   recording policy version, state, action, probability placeholder, and outcome.
 - [x] **Fast handoff routing.** Use `--handoff-model` for a small local Qwen or
-  CodeGemma model so handoff/resume does not incur a slow model switch.
+  CodeGemma model. Active handoff now writes a control request and returns
+  immediately; the running study applies the model switch at its next attempt
+  boundary without dashboard startup or ledger replay.
 - [x] **Migrate orchestration boundary.** `EpisodeCoordinator` now owns typed
   event forwarding and atomic episode checkpoints; focused solver calls and
   completed attempts use the plugin while preserving existing ledgers and
@@ -208,7 +210,7 @@ produce a reliable parser win; historical notes remain below unchanged.
   count, priority, and status in `harness-feedback.jsonl`; repeated requests
   are promoted to high priority and survive restarts.
 - [ ] **Make harness interventions measurable.** For every environment change record before/after cohorts, cost, parser gain, diagnostic gain, regression risk and rollback state. Add dashboard views for unread requests, acted-on requests, outstanding requests and interventions that improved later attempts.
-- [ ] **Add sticky model hopping (secondary).** Keep the current model for a minimum dwell, charge an explicit switching-time cost, and switch only when the sampled cost-adjusted advantage exceeds a margin. Compare against the existing graceful hopper on matched toy tasks before enabling it in long runs.
+- [x] **Add sticky model hopping (secondary).** `StickyHopper` uses discounted Thompson posteriors (30-use half-life by default), minimum dwell, explicit switching-time cost and a sampled advantage margin. It selects one model sequentially for solver and harness use, checkpoints anonymous policy state every 20 observations, and has matched synthetic coverage against the graceful hopper.
 - [x] **Restore a shared action interface.** `PolicyState`, `PolicyAction`, and
   `PolicyOutcome` record state, available actions, chosen action, policy
   version, parent, and outcome. Learned policy comparisons remain P2.
