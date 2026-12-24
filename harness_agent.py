@@ -64,12 +64,15 @@ def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
     path = root / target
     if not path.is_file():
         raise ValueError("edit target does not exist")
-    before = path.read_text()
-    occurrences = before.count(edit.old)
+    source = path.read_text()
+    occurrences = source.count(edit.old)
     if occurrences != 1:
         raise ValueError(f"old edit text occurs {occurrences} times; expected exactly once")
-    after = before.replace(edit.old, edit.new, 1)
-    if before.endswith("\n") and not after.endswith("\n"):
+    after = source.replace(edit.old, edit.new, 1)
+    before = source
+    if before and not before.endswith("\n"):
+        before += "\n"
+    if after and not after.endswith("\n"):
         after += "\n"
     result = "".join(difflib.unified_diff(
         before.splitlines(True), after.splitlines(True),
@@ -334,9 +337,25 @@ class HarnessPatchAgent:
         (self.store / f"{proposal.patch_id}.json").write_text(json.dumps(asdict(proposal), indent=2))
         return target
 
+    def save_rejection(self, proposal: PatchProposal, detail: str) -> None:
+        """Keep a bounded local record so failed proposals can be diagnosed."""
+        self.validate_scope(proposal.patch)
+        proposal.status = "rejected"
+        patch_path = self.store / f"{proposal.patch_id}.rejected.patch"
+        meta_path = self.store / f"{proposal.patch_id}.rejected.json"
+        patch_path.write_text(proposal.patch)
+        metadata = asdict(proposal)
+        metadata["rejection"] = detail[-4000:]
+        meta_path.write_text(json.dumps(metadata, indent=2))
+        old = sorted(self.store.glob("*.rejected.patch"), key=lambda p:p.stat().st_mtime_ns)
+        for path in old[:-20]:
+            path.unlink(missing_ok=True)
+            path.with_suffix(".json").unlink(missing_ok=True)
+
     def promote(self, proposal: PatchProposal) -> Path:
         ok, detail = self.check(proposal)
         if not ok:
+            self.save_rejection(proposal, detail)
             raise RuntimeError(f"patch rejected: {detail}")
         patch_file = self.save(proposal)
         applied = subprocess.run(["git", "apply", str(patch_file)], cwd=self.repo,
@@ -599,12 +618,14 @@ class HarnessImprovementLoop:
             self.retry_count[request.request_id] += 1
             reason = str(exc)
             self.last_failure[request.request_id] = reason
+            proposal_id = proposal.patch_id
             self.retry_after[request.request_id] = block + 1
             self._retry_message(sim_path, request, reason, block)
             self.report(f"Harness repair deferred for {request.request_id} via {model}; retrying next block")
             status = "retry_scheduled" if self.retry_count[request.request_id] < self.max_retries else "exhausted"
             return {"status": status, "request_id": request.request_id,
-                    "reason": reason, "retry_block": block + 1, "restart_required": False,
+                    "reason": reason, "patch_id": proposal_id,
+                    "retry_block": block + 1, "restart_required": False,
                     "seconds": round(monotonic() - started, 4)}
         self._observe_hopper(model, True, monotonic() - started, switched)
         self.handled.add(request.request_id)

@@ -305,6 +305,9 @@ class RepairSafetyPlugin:
         ok, detail = self.agent.check(proposal)
         episode.transition('validate', passed=ok, detail=detail[-500:])
         if not ok:
+            record = getattr(self.agent, 'save_rejection', None)
+            if callable(record):
+                record(proposal, detail)
             episode.transition('rollback', reason=detail[-500:])
             raise RuntimeError(f'patch rejected: {detail}')
         # The patch agent applies only after its isolated copy passes the test.
