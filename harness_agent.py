@@ -130,6 +130,12 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         if not stem:
             raise ValueError('add_plugin requires a usable module name')
         target = Path('harness') / f'{stem}.py'
+    if action == 'update_plugin' and len(target.parts) > 2 and target.parts[0] == 'harness':
+        # Resolve a model-supplied nested path to the direct module location
+        # only when that exact basename already exists there.
+        direct_target = Path('harness') / target.name
+        if (Path(repo).resolve() / direct_target).is_file():
+            target = direct_target
     _safe_target(target)
     if action == 'update_plugin':
         if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
@@ -152,9 +158,22 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         if not content.endswith('\n'):
             content += '\n'
         try:
-            ast.parse(content)
+            tree = ast.parse(content)
         except SyntaxError as exc:
             raise ValueError(f'new plugin content must be valid Python (line {exc.lineno})') from exc
+        defines_implementation = any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            for node in tree.body)
+        registers_plugin = any(
+            isinstance(node, (ast.Assign, ast.AnnAssign))
+            and any(isinstance(name, ast.Name)
+                    and name.id in {'PLUGIN', 'PLUGIN_REGISTRY', 'PLUGIN_FACTORIES'}
+                    for target_node in (node.targets if isinstance(node, ast.Assign)
+                                        else [node.target])
+                    for name in ast.walk(target_node))
+            for node in tree.body)
+        if not (defines_implementation or registers_plugin):
+            raise ValueError("new plugin must define a function/class or plugin registration")
         return ''.join(difflib.unified_diff(
             [], content.splitlines(True), fromfile='/dev/null', tofile=f'b/{target}', n=3))
     if action == 'add_plugin' and target != Path('plugins.py'):
@@ -323,6 +342,7 @@ class HarnessPatchAgent:
         self.store.mkdir(parents=True, exist_ok=True)
         self.test_command = test_command
         self._checked: dict[str, str] = {}
+        self._baseline_test_result: tuple[int, set[str]] | None = None
 
     def _source_signature(self, proposal: PatchProposal) -> str:
         digest = hashlib.sha256(proposal.patch.encode())
@@ -343,6 +363,10 @@ class HarnessPatchAgent:
             if line.startswith("+++ b/"):
                 files.append(line[6:].strip())
         return files
+
+    @staticmethod
+    def _test_failures(output: str) -> set[str]:
+        return set(re.findall(r"^(?:FAIL|ERROR): ([^\r\n]+)", output, re.M))
 
     def validate_scope(self, patch: str) -> None:
         files = self._files(patch)
@@ -366,6 +390,23 @@ class HarnessPatchAgent:
                         ignore=shutil.ignore_patterns(
                             ".git", "data", "__pycache__", ".harness", "runs"))
         return temp / "repo"
+
+    def _baseline_test_failures(self) -> tuple[int, set[str]] | None:
+        """Run the unpatched suite once per process for regression comparison."""
+        if self._baseline_test_result is not None:
+            return self._baseline_test_result
+        baseline = self._copy_for_check()
+        try:
+            try:
+                result = subprocess.run(list(self.test_command), cwd=baseline,
+                                        capture_output=True, text=True, timeout=180)
+            except subprocess.TimeoutExpired:
+                return None
+            self._baseline_test_result = (
+                result.returncode, self._test_failures(result.stdout + result.stderr))
+            return self._baseline_test_result
+        finally:
+            shutil.rmtree(baseline.parent, ignore_errors=True)
 
     def check(self, proposal: PatchProposal) -> tuple[bool, str]:
         self.validate_scope(proposal.patch)
@@ -396,15 +437,29 @@ class HarnessPatchAgent:
                 return False, "synthetic harness test suite exceeded 180 seconds"
             output = result.stdout + result.stderr
             if result.returncode:
-                failed = re.findall(r"^(?:FAIL|ERROR): ([^\r\n]+)", output, re.M)
+                failed = self._test_failures(output)
+                baseline_result = self._baseline_test_failures()
+                baseline_failures = baseline_result[1] if baseline_result else set()
+                introduced = failed - baseline_failures
+                if (baseline_result is not None and baseline_result[0] != 0
+                        and failed and not introduced and baseline_failures):
+                    summary = re.findall(
+                        r"^(FAILED \([^\r\n]+\)|OK(?: \([^\r\n]+\))?)$", output, re.M)
+                    detail = ("patch adds no test failures; baseline already fails "
+                              f"{len(baseline_failures)} tests")
+                    if summary:
+                        detail += f"; candidate suite: {summary[-1]}"
+                    return True, detail
                 summary = re.findall(r"^(FAILED \([^\r\n]+\)|OK(?: \([^\r\n]+\))?)$", output, re.M)
                 detail = "test suite failed"
                 if summary:
                     detail += ": " + summary[-1]
-                if failed:
-                    detail += "; cases: " + "; ".join(failed[:8])
-                    if len(failed) > 8:
-                        detail += f"; plus {len(failed)-8} more"
+                if introduced:
+                    detail += "; new cases: " + "; ".join(sorted(introduced)[:8])
+                    if len(introduced) > 8:
+                        detail += f"; plus {len(introduced)-8} more"
+                elif failed:
+                    detail += "; baseline comparison was inconclusive"
                 return False, detail
             self._checked[proposal.patch_id] = self._source_signature(proposal)
             return True, output[-2000:]
@@ -556,12 +611,17 @@ class HarnessImprovementLoop:
         if "expected one json object" in lowered:
             return ("Return exactly one valid JSON object, with no prose or Markdown fences. "
                     "Escape newlines inside JSON string values.")
-        if "valid python" in lowered or "plugin content" in lowered:
+        if "valid python" in lowered or "plugin content" in lowered or "must define a function" in lowered:
             return ("Use action add_plugin only with a complete Python module in new. Do not put "
-                    "YAML, a filename, Markdown, or explanations in new.")
+                    "YAML, a filename, Markdown, or explanations in new. Define a top-level "
+                    "function/class or a named plugin registration; imports alone are not a plugin.")
         if "harness package targets" in lowered or "module name" in lowered:
             return ("For update_plugin, target an existing .py module directly under harness/. "
                     "For add_plugin, give a module name; the harness chooses the folder.")
+        if "module already exists" in lowered:
+            return ("The proposed add_plugin target already exists. Change the action to "
+                    "update_plugin and target that existing module directly under harness/. "
+                    "Use an exact unique old snippet from SOURCE CONTEXT and a different new snippet.")
         if "outside the approved harness repair scope" in lowered:
             return ("Choose only an approved harness or solver file shown in SOURCE CONTEXT. "
                     "Do not choose a subdirectory outside harness/.")
@@ -588,7 +648,8 @@ class HarnessImprovementLoop:
                   "snippets and must differ; the harness creates the unified diff itself. "
                   "Return one JSON object only, with double quoted keys and string values. "
                   "Do not return Markdown, code fences, commentary, or a diff. For add_plugin, "
-                  "new must be complete Python source code only, never YAML or a description. "
+                  "new must be complete Python source code only, never YAML or a description; "
+                  "include a top-level implementation function/class or plugin registration. "
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
                   "requires a change. For update_plugin, target plugins.py or an existing Python "
