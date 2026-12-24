@@ -50,6 +50,11 @@ produce a reliable parser win; historical notes remain below unchanged.
   and enforce continue, follow-up, or rollback decisions. See
   [HARNESS_IMPROVEMENT_SPRINT.md](HARNESS_IMPROVEMENT_SPRINT.md) for the ordered
   implementation and acceptance criteria.
+- [ ] Version agent prompts by role and content hash; support prompt-only
+  harness interventions as a lower-risk fix. Log prompt version, provenance,
+  linked issue, and replay/issue outcomes so improvements can be compared and
+  reverted without changing plugin code. See
+  [HARNESS_IMPROVEMENT_SPRINT.md](HARNESS_IMPROVEMENT_SPRINT.md).
 
 - [x] Separate coder learning from harness learning with distinct agents,
   rewards, ledgers, and rollback decisions. Coder attempts now append to
