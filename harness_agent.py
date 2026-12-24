@@ -95,6 +95,8 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
     elif action == 'update_baml':
         if target.name not in {'harness.contracts.py', 'baml_contracts.py', 'plan_contract.py'}:
             raise ValueError('update_baml must target a contract module')
+    if action == 'add_plugin' and target.parts and not target.suffix:
+        target = target.with_suffix('.py')
     new_path = Path(repo).resolve() / target
     if action == 'add_plugin' and not new_path.is_file():
         if target.suffix != '.py' or not target.parts:
