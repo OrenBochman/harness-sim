@@ -1251,7 +1251,7 @@ class HarnessImprovementLoop:
                     "request_count_before": request.count,
                     "restart_required": False,
                     "seconds": round(monotonic() - started, 4)}
-        self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; resume required")
+        self.report(f"Harness patch {proposal.patch_id} promoted via {model} for request {request.request_id}; checking live reload or process handoff")
         return {"status": "promoted", "request_id": request.request_id,
                 "patch_id": proposal.patch_id, "patch": str(path), "model": model,
                 "intent": request.text,

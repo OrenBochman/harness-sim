@@ -57,8 +57,9 @@ Exercise failed import, failed health check, failed replay, rollback, and incomp
 ## Current implementation checkpoint
 
 The proposal contract, linked plugin-integration follow-up, transactional context
-hot swap, live solver class rebinding, rollback-on-load-failure, issue history
-in fixer prompts, and synthetic continuity tests are implemented. Role-scoped
+hot swap, live solver class rebinding, fresh-interpreter resume handoff for
+incompatible code edits, rollback if exec fails, issue history in fixer prompts,
+and synthetic continuity tests are implemented. Role-scoped
 prompt modifiers now have content-hash versions, are recorded on actual solver
 calls, and activate on the next call after isolated validation. Targeted
 validation currently passes.

@@ -35,7 +35,7 @@ class TestMeta(TestCase):
         self.assertEqual(events[0], ('hot_load', ['solve_mode.py']))
         self.assertEqual(events[1], ('complete', 'followup-1'))
 
-    def test_failed_live_harness_change_rolls_back_without_stopping(self):
+    def test_failed_live_harness_reload_requests_process_handoff(self):
         events = []
         class Solver:
             def hot_reload_from_patch(self, files):
@@ -52,8 +52,43 @@ class TestMeta(TestCase):
         }
         result = meta.apply_live_harness_intervention(
             intervention, Solver(), Loop(), Path('/tmp/sim.jsonl'), 8, lambda _: None)
+        self.assertEqual(result['status'], 'promoted')
+        self.assertTrue(result['restart_required'])
+        self.assertEqual(result['hot_load_status'], 'handoff_required')
+        self.assertEqual(result['disposition'], 'process_handoff')
+        self.assertEqual(events, [('hot_load', ['solve_mode.py'])])
+
+    def test_resume_process_command_preserves_run_and_remaining_budget(self):
+        command = meta.resume_process_command(
+            ['experiment.py', 'meta', '--attempts=12', '--open', '--no-web',
+             '--harness-agent'],
+            python='/venv/bin/python', script='/repo/experiment.py',
+            remaining_attempts=7)
+        self.assertEqual(command[:3], ['/venv/bin/python', '-Bu', '/repo/experiment.py'])
+        self.assertIn('meta', command)
+        self.assertIn('--resume', command)
+        self.assertIn('--no-web', command)
+        self.assertIn('--harness-agent', command)
+        self.assertIn('--attempts=7', command)
+        self.assertNotIn('--open', command)
+
+    def test_failed_process_handoff_rolls_back_and_keeps_old_process(self):
+        events = []
+        class Solver:
+            def hot_reload_from_patch(self, files): events.append(('reload', files))
+        class Agent:
+            def rollback(self, patch_id): events.append(('rollback', patch_id))
+        class Loop:
+            agent = Agent()
+            def record_rollback(self, *args): events.append(('record', args[1], args[4]))
+        intervention = {'status': 'promoted', 'request_id': 'req', 'patch_id': 'patch',
+                        'files': ['harness_agent.py'], 'restart_required': True}
+        result = meta.rollback_failed_process_handoff(
+            intervention, Solver(), Loop(), Path('/tmp/sim.jsonl'), 8,
+            'exec unavailable', lambda _: None)
         self.assertEqual(result['status'], 'rolled_back')
         self.assertFalse(result['restart_required'])
+        self.assertEqual(result['hot_load_status'], 'handoff_failed')
         self.assertIn(('rollback', 'patch'), events)
         self.assertTrue(any(event[0] == 'record' for event in events))
 

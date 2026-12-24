@@ -10,6 +10,7 @@ import re
 import random
 import shutil
 import signal
+import sys
 import threading
 from time import monotonic, sleep
 from urllib.error import URLError
@@ -67,7 +68,7 @@ def apply_handoff_request(study, folder, config, report):
 
 def apply_live_harness_intervention(intervention, solver, harness_loop,
                                     sim_path, next_block, report):
-    """Hot-load a compatible solver edit or roll it back without stopping the run."""
+    """Hot-load compatible edits or ask the run loop for a process handoff."""
     if not intervention.get('restart_required'):
         return intervention
     hot_loaded = False
@@ -84,25 +85,71 @@ def apply_live_harness_intervention(intervention, solver, harness_loop,
             harness_loop.complete_followup(sim_path, intervention.get('request_id', ''))
         return intervention
 
+    intervention.update(
+        status='promoted', restart_required=True,
+        hot_load_status='handoff_required', disposition='process_handoff',
+        reason=f'{detail}; validated candidate retained for process handoff')
+    report(f'Harness change needs a fresh interpreter ({detail}); handing off the current run.')
+    return intervention
+
+
+def resume_process_command(argv=None, *, python=None, script=None,
+                           remaining_attempts=None):
+    """Build an in-place exec command that resumes this meta run."""
+    raw = list(sys.argv if argv is None else argv)
+    if len(raw) < 2 or raw[1] != 'meta':
+        raise ValueError('process handoff requires the experiment meta command')
+    command_args = raw[1:]
+    command_args = [arg for arg in command_args if arg != '--open']
+    if '--resume' not in command_args:
+        command_args.append('--resume')
+    if remaining_attempts is not None:
+        if remaining_attempts < 1:
+            raise ValueError('process handoff needs a positive remaining attempt count')
+        replaced = False
+        index = 0
+        while index < len(command_args):
+            arg = command_args[index]
+            if arg == '--attempts':
+                if index + 1 >= len(command_args):
+                    raise ValueError('--attempts is missing its value')
+                command_args[index + 1] = str(remaining_attempts)
+                replaced = True
+                index += 1
+            elif arg.startswith('--attempts='):
+                command_args[index] = f'--attempts={remaining_attempts}'
+                replaced = True
+            index += 1
+        if not replaced:
+            command_args.extend(['--attempts', str(remaining_attempts)])
+    executable = python or sys.executable
+    script_path = Path(script or Path(__file__).resolve().with_name('experiment.py'))
+    return [executable, '-Bu', str(script_path.resolve()), *command_args]
+
+
+def rollback_failed_process_handoff(intervention, solver, harness_loop,
+                                    sim_path, next_block, reason, report):
+    """Restore a candidate if exec failed, leaving the existing process usable."""
     patch_id = intervention.get('patch_id')
     try:
         if harness_loop and patch_id:
             harness_loop.agent.rollback(patch_id)
         if solver is not None and 'solve_mode.py' in intervention.get('files', []):
             solver.hot_reload_from_patch(['solve_mode.py'])
-        rollback_detail = 'candidate rolled back; live run retained'
+        detail = 'candidate rolled back; existing process retained'
+        rollback = 'performed'
     except (OSError, RuntimeError, ValueError) as exc:
-        rollback_detail = f'rollback failed: {type(exc).__name__}: {exc}'
+        detail = f'rollback failed: {type(exc).__name__}: {exc}'
+        rollback = 'failed'
     intervention.update(
         status='rolled_back', restart_required=False,
-        hot_load_status='failed',
-        reason=f'{detail}; {rollback_detail}',
-        disposition='follow_up_required', rollback='performed')
+        hot_load_status='handoff_failed', disposition='follow_up_required',
+        reason=f'{reason}; {detail}', rollback=rollback)
     if harness_loop:
         harness_loop.record_rollback(
             sim_path, intervention.get('request_id', ''), patch_id,
             intervention['reason'], next_block)
-    report(f'Harness change not hot-loadable ({detail}); {rollback_detail}. Continuing current run.')
+    report(f'Process handoff failed ({reason}); {detail}. Continuing current process.')
     return intervention
 
 
@@ -810,6 +857,15 @@ def run(args, monitor):
     else:
         folder = root/datetime.now().strftime('%Y%m%d-%H%M%S-%f-meta')
         folder.mkdir(mode=0o700)
+    handoff_path = folder/'HARNESS_HANDOFF.json'
+    handoff_state = {}
+    try:
+        if handoff_path.is_file() and not handoff_path.is_symlink():
+            handoff_state = json.loads(handoff_path.read_text(encoding='utf-8'))
+            if not isinstance(handoff_state, dict):
+                handoff_state = {}
+    except (OSError, ValueError):
+        handoff_state = {}
     with (root/'.meta.lock').open('a') as lock, (folder/'run.log').open('a',buffering=1) as output:
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -939,7 +995,7 @@ def run(args, monitor):
             link = root/('.'+folder.name)
             link.symlink_to(folder.name)
             link.replace(root/name)
-        for marker in ('stopped','complete','STOP'):
+        for marker in ('stopped','complete','STOP','HARNESS_RESTART','HARNESS_HANDOFF.json'):
             (folder/marker).unlink(missing_ok=True)
         def stop(*_):
             raise KeyboardInterrupt
@@ -953,6 +1009,14 @@ def run(args, monitor):
                     if log.read(1) != '\n':
                         log.write('\n')
                     log.seek(0,2)
+                if handoff_state:
+                    report(f"Loaded harness handoff · patch {handoff_state.get('patch_id', 'unknown')} · continuing the same run")
+                    events.write(json.dumps({
+                        'kind': 'harness_process_handoff_resumed',
+                        'request_id': handoff_state.get('request_id'),
+                        'patch_id': handoff_state.get('patch_id'),
+                        'attempts_remaining': handoff_state.get('attempts_remaining'),
+                    }, sort_keys=True) + '\n')
                 study = Study(folder,config,report)
                 save(folder/'progress.json',study.summary())
                 if study.research and not (config.get('solve') and config.get('focus','rotate')!='rotate') and (getattr(args,'refactor_14',False) or
@@ -1052,9 +1116,49 @@ def run(args, monitor):
                                 restart_required=bool(intervention.get('restart_required')),
                             )
                             if intervention.get('restart_required'):
-                                report('Harness changed; checkpointed. Resume to load the new code.')
-                                (folder/'HARNESS_RESTART').write_text(json.dumps(intervention))
-                                break
+                                if goal is not None and study.turn >= goal:
+                                    report('Harness changed at the final requested attempt; next resume will load it.')
+                                else:
+                                    remaining = goal - study.turn if goal is not None else None
+                                    marker = folder/'HARNESS_HANDOFF.json'
+                                    try:
+                                        command = resume_process_command(remaining_attempts=remaining)
+                                        marker.write_text(json.dumps({
+                                            'request_id': intervention.get('request_id'),
+                                            'patch_id': intervention.get('patch_id'),
+                                            'command': command,
+                                            'attempts_remaining': remaining,
+                                        }, sort_keys=True))
+                                        events.write(json.dumps({
+                                            'kind': 'harness_process_handoff_started',
+                                            'request_id': intervention.get('request_id'),
+                                            'patch_id': intervention.get('patch_id'),
+                                            'attempts_remaining': remaining,
+                                        }, sort_keys=True) + '\n')
+                                        log.flush()
+                                        events.flush()
+                                        output.flush()
+                                        report('Checkpoint complete; replacing this interpreter with the updated code and resuming the same run.')
+                                        os.execv(command[0], command)
+                                        raise RuntimeError('process replacement returned unexpectedly')
+                                    except (OSError, RuntimeError, ValueError) as exc:
+                                        intervention = rollback_failed_process_handoff(
+                                            intervention, solver, harness_loop,
+                                            folder/'sim.jsonl', study.block + 1,
+                                            f'{type(exc).__name__}: {exc}', report)
+                                        marker.unlink(missing_ok=True)
+                                        save(folder/'harness-intervention.json', intervention)
+                                        study.harness_learning.append(
+                                            'intervention_followup',
+                                            event_id=f"handoff-failed:{intervention.get('patch_id', 'none')}:{study.block}",
+                                            status='handoff_failed',
+                                            request_id=intervention.get('request_id'),
+                                            patch_id=intervention.get('patch_id'),
+                                            intervention_id=(f"intervention:{intervention.get('request_id', 'none')}"
+                                                             f":promoted:{study.block}"),
+                                            disposition=intervention.get('disposition'),
+                                            rollback=intervention.get('rollback'),
+                                            reason=intervention.get('reason'))
                         failures = 0
                     except (URLError,TimeoutError,ConnectionError) as error:
                         failures += 1

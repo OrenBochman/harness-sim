@@ -64,7 +64,9 @@ fixtures must be used for development; do not inspect or process private
 - [ ] Complete the harness intervention lifecycle: replay the original request
   through its real call site, record per-case outcomes, and choose continue,
   follow-up, or rollback from measured evidence. Cover health-check and replay
-  failure recovery. See the [harness improvement sprint](HARNESS_IMPROVEMENT_SPRINT.md).
+  failure recovery. Incompatible code edits now checkpoint and replace the
+  interpreter with a `--resume` handoff. See the
+  [harness improvement sprint](HARNESS_IMPROVEMENT_SPRINT.md).
 - [ ] Complete prompt-only intervention evaluation: replay the original
   requester, join fixed/missed cases and later issue recurrence to the prompt
   version, and use those outcomes for follow-up or rollback. Role-scoped prompt
