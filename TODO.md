@@ -9,6 +9,7 @@ produce a reliable parser win; historical notes remain below unchanged.
 ### P0 — unblock reliable progress
 
 - Cleanup
+  - [ ] We should remove obsolete or redundant files and directories from the project structure. Particularly migrated code in the old locations.
   - Documentation
     - [ ] consolidate the todos into this one file.
     - [ ] migrate the documentation to a dedicated documentation file or directory.
