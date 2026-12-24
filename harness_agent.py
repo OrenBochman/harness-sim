@@ -683,11 +683,15 @@ class HarnessImprovementLoop:
                   "configuration text in a .py module; use update_config with "
                   "harness.runtime.yaml for configuration. Never target data, books, references, "
                   "experiments, run output, or vendored assets. If editing an "
-                  "existing file, old must match exactly once.\n\nREQUEST: " + request.text +
+                  "existing file, old must match exactly once.\n\n"
+                  "ONE-SHOT EXAMPLE (copy shape, adapt behavior):\n" +
+                  r'''{"action":"add_plugin","target":"sample","old":"","new":"from typing import Any\n\nclass SamplePlugin:\n    def __init__(self, context: Any, options: dict[str, Any]):\n        self.context = context\n        self.options = options\n\n    def run(self, value):\n        return value\n\ndef sample_plugin(context: Any, options: dict[str, Any]):\n    return SamplePlugin(context, options)\n","reason":"add a plugin implementation"}''' +
+                  "\nThis is a stub example; replace run() with the requested behavior. Keep a factory "
+                  "function and plugin class, and use the real examples below.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
                    "\nUse a different repair strategy; do not repeat the failed response." if retry_reason else "") +
-                  "\n\nSOURCE CONTEXT:" + self._context())
+                  "\n\nSOURCE CONTEXT:" + self._context(request.text))
         self.last_prompt = prompt
         schema = get_contract("harness_update")
         runtime = Context.for_agent(model, contracts={"harness_update": schema}, limit=900)
