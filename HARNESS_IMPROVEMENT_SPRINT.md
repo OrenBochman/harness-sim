@@ -4,19 +4,9 @@
 
 Improve the harness in response to recurring SIM problems without stopping a successful run. A generated plugin is complete only when it is loaded, called by a real solver path, and measurably changes the behavior named in its request.
 
-## TODOs
+## Scope
 
-- [ ] Capture the issue/use case, root-cause hypothesis, activation point, expected behavior, and predicted cases before editing.
-- [ ] Version every agent prompt by role and content hash, with a readable revision history and provenance.
-- [ ] Support prompt-only changes as first-class harness interventions: propose, review, replay, activate at a safe turn boundary, measure, and roll back by restoring the prior prompt version.
-- [ ] Compare prompt-only outcomes against the linked SIM issue and record model/runtime, prompt version, sample counts, fixed/missed cases, and disposition in the same learning history used by code interventions.
-- [ ] Allow an intervention to add a plugin and wire its consumer, or schedule a linked follow-up integration intervention when the first change only adds the plugin.
-- [ ] Review the exact diff and run syntax, scope, regression, and original-agent replay checks before promotion.
-- [ ] Hot-load compatible plugin and solver changes transactionally. Keep the old implementation active until the new one loads and passes a smoke check. A successful hot-load must continue the same run.
-- [ ] On load or replay failure, restore the previous active implementation, record the failure, and keep the run alive for a follow-up or rollback decision.
-- [ ] Record per-problem intervention history: rationale, patch and call site, predictions, replay cases, fixed/missed outcomes, sample counts, regressions, model/runtime provenance, and disposition.
-- [ ] Feed relevant prior attempts and measured outcomes to the harness fixer so it can continue, revise, replace, integrate, or recommend rollback based on evidence.
-- [ ] Add synthetic tests for plugin activation, hot replacement, failed replacement rollback, linked integration follow-up, replay outcomes, and run continuity.
+The active backlog items for this sprint are tracked in [TODO.md](TODO.md). The sections below define the implementation order and acceptance criteria.
 
 ## Sprint order
 
