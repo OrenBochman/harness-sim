@@ -48,7 +48,7 @@ def _safe_path(path: Path) -> None:
         raise ValueError("private data paths are not allowed")
 
 
-def _safe_target(target: Path) -> None:
+def _safe_target(target: Path, *, allow_root_harness: bool = False) -> None:
     blocked = {"data", "ingest", "injest", "injesr", "wiki", "books", "references",
                "experiments", "runs", ".git", ".harness", "node_modules", "mermaid_files"}
     if any(part in blocked for part in target.parts):
@@ -61,7 +61,8 @@ def _safe_target(target: Path) -> None:
         "plugins.py", "harness_agent.py", "baml_contracts.py", "plan_contract.py",
         "harness.runtime.yaml", "harness.runtime.yml",
     }
-    if len(target.parts) == 1 and target.name not in allowed_root_files:
+    if (len(target.parts) == 1 and target.name not in allowed_root_files
+            and not (allow_root_harness and target.name == "harness.py")):
         raise ValueError("target is outside the approved harness repair scope")
     if target.parts and target.parts[0] == "harness":
         if target == Path("harness/contracts.py"):
@@ -87,7 +88,7 @@ def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
     target = Path(edit.file)
     if target.is_absolute() or ".." in target.parts:
         raise ValueError("edit path escapes repository")
-    _safe_target(target)
+    _safe_target(target, allow_root_harness=True)
     if target.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
         raise ValueError("unsupported harness edit file type")
     path = root / target
@@ -377,7 +378,7 @@ class HarnessPatchAgent:
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError(f"patch escapes repository: {name}")
             try:
-                _safe_target(path)
+                _safe_target(path, allow_root_harness=not (self.repo / "harness").is_dir())
             except ValueError as exc:
                 raise ValueError(f"unsafe harness patch target: {name}") from exc
             if path.suffix not in {".py", ".md", ".toml", ".json", ".yaml", ".yml"}:
@@ -449,6 +450,7 @@ class HarnessPatchAgent:
                               f"{len(baseline_failures)} tests")
                     if summary:
                         detail += f"; candidate suite: {summary[-1]}"
+                    self._checked[proposal.patch_id] = self._source_signature(proposal)
                     return True, detail
                 summary = re.findall(r"^(FAILED \([^\r\n]+\)|OK(?: \([^\r\n]+\))?)$", output, re.M)
                 detail = "test suite failed"
@@ -589,20 +591,40 @@ class HarnessImprovementLoop:
         self._hopper_observations += 1
         self._checkpoint_hopper()
 
-    def _context(self) -> str:
-        names = ("meta_trial.py", "solve_mode.py", "hopper.py", "dashboard.py",
-                 "plugins.py", "harness_agent.py", "baml_contracts.py",
-                 "harness/contracts.py", "harness.runtime.yaml")
-        parts = []
-        for name in names:
+    def _context(self, request_text: str = "") -> str:
+        """Give the model a small real plugin example and relevant interfaces."""
+        parts: list[str] = []
+
+        def read(name: str) -> str:
             path = self.repo / name
             _reject_symlink_path(self.repo, Path(name))
-            if path.is_file():
-                # Keep the patch prompt small enough for 8 GB models. The
-                # repair agent needs interfaces and nearby logic, not entire
-                # modules or experiment output.
-                parts.append(f"\n# FILE {name}\n{path.read_text(errors='replace')[:2200]}")
-        return "".join(parts)
+            return path.read_text(errors="replace") if path.is_file() else ""
+
+        plugins = read("plugins.py")
+        factories = re.findall(r"^def ([a-z_]+_plugin)\(", plugins, re.M)
+        parts.append("\nAVAILABLE PLUGIN FACTORIES: " + ", ".join(factories))
+        logger_start = plugins.find("class LoggerPlugin:")
+        logger_end = plugins.find("class BamlPlugin:", logger_start)
+        logger_factory = plugins.find("def logger_plugin(", logger_end)
+        if logger_start >= 0 and logger_end > logger_start:
+            sample = plugins[logger_start:logger_end]
+            if logger_factory >= 0:
+                sample += plugins[logger_factory:plugins.find("\n\ndef ", logger_factory + 1)]
+            parts.append("\n# REAL EXISTING PLUGIN EXAMPLE\n" + sample[:1500])
+
+        context_source = read("harness/context.py")
+        method_start = context_source.find("    def plugin(")
+        method_end = context_source.find("\n    def close(", method_start)
+        if method_start >= 0 and method_end > method_start:
+            parts.append("\n# PLUGIN REGISTRATION API\n" + context_source[method_start:method_end][:1500])
+
+        lowered = request_text.lower()
+        if any(word in lowered for word in ("contract", "baml", "json", "schema")):
+            contracts = read("harness/contracts.py")
+            start = contracts.find('    "harness_update":')
+            if start >= 0:
+                parts.append("\n# UPDATE CONTRACT\n" + contracts[start:start + 1300])
+        return "".join(parts)[:5200]
 
     @staticmethod
     def _correction_guidance(error: str) -> str:
@@ -836,12 +858,13 @@ class HarnessImprovementLoop:
         except (HTTPError, URLError, TimeoutError, ConnectionError, ValueError) as exc:
             self._observe_hopper(model, False, monotonic() - started, switched)
             self.retry_count[request.request_id] += 1
-            detail = str(exc).strip().replace("\n", " ")[:180]
-            reason = f"harness model/contract error {type(exc).__name__}"
-            if detail:
-                reason += ": " + detail
             if isinstance(exc, HTTPError):
-                reason += f" {exc.code}"
+                reason = f"harness model/contract error HTTPError {exc.code}: {exc.reason}"
+            else:
+                detail = str(exc).strip().replace("\n", " ")[:180]
+                reason = f"harness model/contract error {type(exc).__name__}"
+                if detail:
+                    reason += ": " + detail
             self.last_failure[request.request_id] = reason
             self.retry_after[request.request_id] = block + 1
             self._retry_message(sim_path, request, reason, block)
