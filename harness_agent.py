@@ -69,6 +69,8 @@ def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
     if occurrences != 1:
         raise ValueError(f"old edit text occurs {occurrences} times; expected exactly once")
     after = before.replace(edit.old, edit.new, 1)
+    if before.endswith("\n") and not after.endswith("\n"):
+        after += "\n"
     result = "".join(difflib.unified_diff(
         before.splitlines(True), after.splitlines(True),
         fromfile=f"a/{edit.file}", tofile=f"b/{edit.file}", n=3))
@@ -86,7 +88,7 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
     if target.is_absolute() or '..' in target.parts:
         raise ValueError('update target escapes repository')
     _safe_target(target)
-    if action in {'update_plugin', 'add_plugin'}:
+    if action == 'update_plugin':
         if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
             raise ValueError('plugin actions must target plugins.py or harness modules')
     elif action == 'update_config':
@@ -95,8 +97,11 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
     elif action == 'update_baml':
         if target.name not in {'harness.contracts.py', 'baml_contracts.py', 'plan_contract.py'}:
             raise ValueError('update_baml must target a contract module')
-    if action == 'add_plugin' and target.parts and not target.suffix:
-        target = target.with_suffix('.py')
+    if action == 'add_plugin':
+        if not target.parts:
+            raise ValueError('add_plugin requires a module target')
+        if target.suffix != '.py':
+            target = target.with_suffix('.py')
     new_path = Path(repo).resolve() / target
     if action == 'add_plugin' and not new_path.is_file():
         if target.suffix != '.py' or not target.parts:
@@ -104,6 +109,8 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         content = str(update.get('new', ''))
         if not content.strip():
             raise ValueError('new plugin content is empty')
+        if not content.endswith('\n'):
+            content += '\n'
         return ''.join(difflib.unified_diff(
             [], content.splitlines(True), fromfile='/dev/null', tofile=f'b/{target}', n=3))
     edit = EditProposal(file=str(target), old=str(update.get('old', '')),
