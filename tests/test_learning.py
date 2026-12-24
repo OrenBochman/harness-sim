@@ -3,7 +3,7 @@ import unittest
 import function_edits as edits
 import meta_trial as meta
 import learning as learn
-from test_function_edits import TASK
+from tests.test_function_edits import TASK
 
 
 class TestLearning(unittest.TestCase):

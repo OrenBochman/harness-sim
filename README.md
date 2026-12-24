@@ -96,7 +96,7 @@ doesn't carry executable code, prompt text or answers.
 **Check** reads the decision in a fresh process. If accepted, it compares the
 two prompts on arithmetic and uppercase conversion without updating the file.
 Expect a scripted 0/2 → 2/2 in demo mode. The demo knows the answers.
-It tests plumbing only. Run `python3 -m unittest -q` to exercise ties and losses.
+It tests plumbing only. Run `python3 -m unittest discover -s tests -q` to exercise ties and losses.
 
 ## First live experiment
 

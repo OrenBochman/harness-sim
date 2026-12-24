@@ -142,7 +142,7 @@ or existing process. Do not attach private files to an agent or give it an
 external service with access to those files. For untrusted tools use an
 isolated account or machine with no access to the collection.
 
-Run tests with `.venv/bin/python -m unittest -q`. Tests create artificial
+Run tests with `.venv/bin/python -m unittest discover -s tests -q`. Tests create artificial
 books in temporary directories and never need the live inbox.
 
 ## Linked paragraph indexes
@@ -833,7 +833,7 @@ when there is a matching label path and the incumbent passes, or when a
 witnessed layout is bootstrapping without an incumbent.
 
 For the isolated harness check, run
-`.venv/bin/python -B -m unittest test_focused_patch`. This uses invented
+`.venv/bin/python -B -m unittest tests.test_focused_patch`. This uses invented
 pages, scripted model replies and the normal isolated Python worker.
 
 ### B5 continuation experiment
@@ -875,7 +875,7 @@ SIM search defaults to the active issue and labels relaxed searches. Supply a
 book filter to deliberately search another branch. The evaluator writes the
 verdict and the reviewer supplies follow-up suggestions.
 
-Run `.venv/bin/python -B -m unittest test_continuation` for synthetic examples.
+Run `.venv/bin/python -B -m unittest tests.test_continuation` for synthetic examples.
 
 ### Bayesian mutation selection across books
 
@@ -964,7 +964,7 @@ full-reference results are also in the investigation trace. Follow the
 study with `tail -F experiments/runs/meta-latest/run.log`.
 
 Synthetic checks can be run with
-`.venv/bin/python -B -m unittest test_repair_design test_continuation`.
+`.venv/bin/python -B -m unittest tests.test_repair_design tests.test_continuation`.
 
 
 ### Focused mutation invention
@@ -1001,7 +1001,7 @@ coder call. A promoted recipe becomes available to other parents on replay.
 The latest four distinct winning recipes are shared. Inspect the inventor
 and individual rule estimates under **Bayesian mutation selection**.
 
-Run `.venv/bin/python -B -m unittest test_repair_operators` for synthetic cases.
+Run `.venv/bin/python -B -m unittest tests.test_repair_operators` for synthetic cases.
 
 ### Harness diagnosis and cost control
 

@@ -13,7 +13,7 @@ import meta_trial
 import parser_tokens as tokens
 from repair_value import Boundary, Value, frontier
 import sim_trial as sim
-from test_function_edits import TASK
+from tests.test_function_edits import TASK
 
 DRAFT = 'def accept_entry(word, text, group, seen): return bool(word)'
 ROWS = [dict(token=DRAFT[:-5]),dict(token='word',top_logprobs=[

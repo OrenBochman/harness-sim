@@ -336,7 +336,7 @@ class HarnessPatchAgent:
 
     def __init__(self, repo: str | Path, store: str | Path | None = None,
                  test_command: tuple[str, ...] = ("python", "-m", "unittest", "discover",
-                                                  "-s", ".", "-p", "test_*.py")):
+                                                  "-s", "tests", "-p", "test_*.py")):
         self.repo = Path(repo).resolve()
         _safe_path(self.repo)
         self.store = Path(store or self.repo / ".harness" / "patches")

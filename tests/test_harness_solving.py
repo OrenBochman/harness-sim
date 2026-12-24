@@ -11,7 +11,7 @@ import repair_design as rd
 import repair_operators as ops
 import skill_session
 import solve_mode
-from test_repair_operators import CODE
+from tests.test_repair_operators import CODE
 
 
 class HarnessTests(unittest.TestCase):

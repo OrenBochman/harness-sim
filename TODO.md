@@ -46,8 +46,6 @@ fixtures must be used for development; do not inspect or process private
 - [ ] Move documentation into a clear directory structure. Start with an
   overview page linking the docs, then add consistent front matter where it
   helps tools find ownership, purpose, and status.
-- [ ] Migrate tests into a discoverable test suite directory without breaking
-  existing commands or imports.
 - [ ] Maintain a practical playbook of use cases and tool sequences. Reflect
   the current project layout and make the relevant guidance accessible to the
   supported top-level agent environments.

@@ -120,7 +120,7 @@ class TestMeta(TestCase):
 
     def test_local_reference(self):
         import lexicon
-        import test_lexicon
+        from tests import test_lexicon
         fixture = test_lexicon.TestLexicon()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)

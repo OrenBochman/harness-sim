@@ -167,7 +167,7 @@ write diff headers.
 Run only its synthetic tests:
 
 ```bash
-python -m unittest test_harness_agent -v
+python -m unittest tests.test_harness_agent -v
 python -m py_compile harness_agent.py meta_trial.py experiment.py
 ```
 

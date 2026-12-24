@@ -102,7 +102,7 @@ class HurdleTests(unittest.TestCase):
         self.assertIsNone(sensitivity.observe(dict(error='IndexError')))
 
     def test_adaptive_replay_reject(self):
-        from test_learning import TestStudy
+        from tests.test_learning import TestStudy
         study = TestStudy()
         study.setUp()
         self.addCleanup(study.doCleanups)
