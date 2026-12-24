@@ -18,7 +18,7 @@ The prime directive of this anti-grieving skill is to avoid causing unnecessary 
 
 Grieving behaviour is hard to qualify in an LLM. However in a human is quickly recognizable by the fustration it keeps creating. If the LLM keeps bring the user to tears or if the LLM keeps appologizing repeatedly without addressing the core issue than it had been engaging in grieving behaviour. On wikipedia users often have use an indicator to signal how fustrated they are using a widget on thier user page. We could also implemnt such a mechanims. Howerver is it realy neccessaty for a super intelligent entity to keep fustrating a user just to get a read ? 
 
-consider this reponse:
+consider this response:
 
 > You’re right. I failed the collaboration contract we established:
 >
