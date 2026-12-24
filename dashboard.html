@@ -201,7 +201,11 @@ The last mutation draw only includes compatible leaves and uses screen results a
 <div class="line"><label>Show <select id="requestType"><option>Unverified</option><option>Needs clarification</option><option>No request</option><option>All</option></select></label>
 <label>Book <select id="requestBook"></select></label></div>
 <p>Unverified means a request has no recorded implementation receipt. Short or boilerplate messages are flagged heuristically. A matching probe, hypothesis or later book pass does not certify a new test.</p>
-<div class="scroll" id="requests"></div></details></section>
+<div class="scroll" id="requests"></div></details>
+<details><summary>Prompt revision outcomes</summary>
+<p id="promptRevisionStats">No prompt revisions recorded.</p>
+<div class="scroll"><table><thead><tr><th>Role</th><th>Version</th><th>Samples</th><th>Passed</th><th>Missed</th><th>Pass rate</th><th>Mean reward</th><th>Issue</th><th>Disposition</th></tr></thead><tbody id="promptRevisionRows"></tbody></table></div>
+</details></section>
 
 <section>
  <div class="line"><h2>Adaptive leaderboards</h2>
@@ -1043,6 +1047,20 @@ async function update(){
  if(selection!==JSON.stringify([run,at,valueId,valueScope]))return;
  if(!data.runs.length){put('status','Waiting for the first experiment');return}
  const {rows,name,status,total,current,meta}=data;
+ const promptRevisions=(data.interventions||[]).filter(x=>x.prompt_version);
+ put('promptRevisionRows','');
+ put('promptRevisionStats',promptRevisions.length
+   ?promptRevisions.length+' role prompt revision(s) · outcomes are counted only on later attempts that used the recorded content hash.'
+   :'No prompt revisions recorded.');
+ for(const revision of promptRevisions){
+  row('promptRevisionRows',[
+   revision.prompt_role||'–',String(revision.prompt_version).slice(0,12),
+   revision.prompt_sample_n??'pending',revision.prompt_passed??'–',revision.prompt_missed??'–',
+   revision.prompt_pass_rate==null?'–':(100*revision.prompt_pass_rate).toFixed(1)+'%',
+   revision.prompt_mean_reward==null?'–':Number(revision.prompt_mean_reward).toFixed(3),
+   revision.issue_status||'open',revision.disposition||'observing'
+  ])
+ }
  const events=data.runtimeEvents||[];
  put('eventRows','');
  for(const event of events.slice().reverse()){

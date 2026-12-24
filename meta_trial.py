@@ -511,7 +511,9 @@ class Study:
                     or intervention.get('after_cohort') is not None):
                 continue
             before = intervention.get('before_cohort') or {}
-            if current['n'] <= before.get('n', 0):
+            if (current['n'] <= before.get('n', 0)
+                    and not (intervention.get('prompt_role')
+                             and intervention.get('prompt_version'))):
                 continue
             before_reward = before.get('mean_reward')
             after_reward = current.get('mean_reward')
@@ -522,6 +524,49 @@ class Study:
             issue_delta = (issue_after - issue_before
                            if isinstance(issue_before, int)
                            and isinstance(issue_after, int) else None)
+            prompt_cases = []
+            prompt_role = intervention.get('prompt_role')
+            prompt_version = intervention.get('prompt_version')
+            if prompt_role and prompt_version:
+                try:
+                    attempt_floor = int(intervention.get('attempt_id') or 0)
+                except (TypeError, ValueError):
+                    attempt_floor = 0
+                for line in (self.folder/'scores.jsonl').read_text(
+                        encoding='utf-8', errors='replace').splitlines():
+                    try:
+                        row = json.loads(line)
+                        attempt_id = int(row.get('id', 0))
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        continue
+                    if attempt_id <= attempt_floor or not isinstance(row.get('passed'), bool):
+                        continue
+                    calls = row.get('calls')
+                    if not isinstance(calls, list):
+                        calls = []
+                    matched = any(
+                        call.get('role') == prompt_role
+                        and call.get('prompt_version') == prompt_version
+                        for call in calls if isinstance(call, dict))
+                    if matched:
+                        prompt_cases.append({
+                            'attempt_id': row.get('id'), 'model': row.get('model'),
+                            'passed': bool(row.get('passed')),
+                            'reward': row.get('reward'),
+                        })
+            prompt_rewards = [case['reward'] for case in prompt_cases
+                              if isinstance(case.get('reward'), (int, float))]
+            prompt_passed = sum(case['passed'] for case in prompt_cases)
+            prompt_metrics = {
+                'prompt_sample_n': len(prompt_cases),
+                'prompt_passed': prompt_passed,
+                'prompt_missed': len(prompt_cases) - prompt_passed,
+                'prompt_pass_rate': (round(prompt_passed / len(prompt_cases), 8)
+                                     if prompt_cases else None),
+                'prompt_mean_reward': (round(sum(prompt_rewards) / len(prompt_rewards), 8)
+                                       if prompt_rewards else None),
+                'prompt_cases': prompt_cases[-20:],
+            }
             if issue_delta and issue_delta > 0:
                 issue_status = 'recurring'
                 disposition = 'follow_up_required'
@@ -534,12 +579,17 @@ class Study:
             else:
                 issue_status = 'not_measured'
                 disposition = 'continue_observing'
+            if (intervention.get('prompt_role') and intervention.get('prompt_version')
+                    and prompt_metrics['prompt_sample_n'] == 0):
+                continue
             self.harness_learning.append(
                 'intervention_followup',
                 event_id=f"followup:{intervention['event_id']}:{current['n']}",
                 status='measured', request_id=intervention.get('request_id'),
                 patch_id=intervention.get('patch_id'),
                 intervention_id=intervention['event_id'], after_cohort=current,
+                prompt_role=prompt_role, prompt_version=prompt_version,
+                **prompt_metrics,
                 parser_gain=None, cohort_reward_gain=gain,
                 cohort_metric_scope='global_coder_cohort',
                 issue_metric_before=issue_before, issue_metric_after=issue_after,
@@ -962,6 +1012,7 @@ def run(args, monitor):
                                 event_id=(f"intervention:{intervention.get('request_id', 'none')}"
                                           f":{intervention.get('status', 'unknown')}:{study.block}"),
                                 status=intervention.get('status', 'unknown'),
+                                attempt_id=intervention.get('source_attempt'),
                                 model=intervention.get('model'),
                                 reason=intervention.get('reason'),
                                 intent=intervention.get('intent'),
@@ -970,6 +1021,10 @@ def run(args, monitor):
                                 validation_status=intervention.get('validation_status'),
                                 validation_detail=intervention.get('validation_detail'),
                                 activation_point=intervention.get('activation_point'),
+                                prompt_role=intervention.get('prompt_role'),
+                                prompt_version=intervention.get('prompt_version'),
+                                fixer_prompt_version=intervention.get('fixer_prompt_version'),
+                                fixer_prompt_hash=intervention.get('fixer_prompt_hash'),
                                 expected_effect=intervention.get('expected_effect'),
                                 replay_check=intervention.get('replay_check'),
                                 changed_files=intervention.get('files'),

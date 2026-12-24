@@ -44,7 +44,9 @@ run_agent(ctx, "Return JSON", contract="answer")
 The Ollama plugin may pass the same schema to the provider for constrained
 generation, but the BAML plugin validates the returned text locally as the
 final safety gate. The harness repair agent now uses this path for its edit
-contract.
+contract. Role-specific soft prompt revisions live in `harness.prompts.json`;
+the solver reads and hashes them at each agent-call boundary, so a validated
+prompt update applies on the next call without restarting the run.
 
 The checked-in `harness.manifest.json` is the equivalent configuration form;
 use `Context().load_manifest("harness.manifest.json")` to load it.
@@ -96,7 +98,7 @@ doesn't carry executable code, prompt text or answers.
 **Check** reads the decision in a fresh process. If accepted, it compares the
 two prompts on arithmetic and uppercase conversion without updating the file.
 Expect a scripted 0/2 → 2/2 in demo mode. The demo knows the answers.
-It tests plumbing only. Run `python3 -m unittest discover -s tests -q` to exercise ties and losses.
+It tests plumbing only. Run `python3 -m unittest discover -s tests -t . -q` to exercise ties and losses.
 
 ## First live experiment
 

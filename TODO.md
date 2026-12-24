@@ -65,10 +65,11 @@ fixtures must be used for development; do not inspect or process private
   through its real call site, record per-case outcomes, and choose continue,
   follow-up, or rollback from measured evidence. Cover health-check and replay
   failure recovery. See the [harness improvement sprint](HARNESS_IMPROVEMENT_SPRINT.md).
-- [ ] Version agent prompts by role and content hash. Support prompt-only
-  interventions as a lower-risk fix: review and replay them, activate at a safe
-  turn boundary, measure issue and replay outcomes, and retain prior versions
-  for rollback. Track prompt provenance and model/runtime.
+- [ ] Complete prompt-only intervention evaluation: replay the original
+  requester, join fixed/missed cases and later issue recurrence to the prompt
+  version, and use those outcomes for follow-up or rollback. Role-scoped prompt
+  modifiers, content hashes, per-call logging, next-call activation, and
+  reversible patch history are now implemented.
 - [ ] Make intervention measurements decision-ready: connect request, proposal,
   prompt or patch, call site, replay, samples, cost, fixed/missed cases,
   regressions, and disposition. Show unread and outstanding requests and later

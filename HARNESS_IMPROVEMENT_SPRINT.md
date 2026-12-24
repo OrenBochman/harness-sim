@@ -58,14 +58,17 @@ Exercise failed import, failed health check, failed replay, rollback, and incomp
 
 The proposal contract, linked plugin-integration follow-up, transactional context
 hot swap, live solver class rebinding, rollback-on-load-failure, issue history
-in fixer prompts, and synthetic continuity tests are implemented. Targeted
+in fixer prompts, and synthetic continuity tests are implemented. Role-scoped
+prompt modifiers now have content-hash versions, are recorded on actual solver
+calls, and activate on the next call after isolated validation. Targeted
 validation currently passes.
 
-The sprint is not complete: the promotion gate does not yet replay the original
-requesting agent through its real task path and record case-level fixed/missed
-results before activation. Health-check and replay-failure rollback also need
-explicit coverage. Keep those as the next sprint items; do not represent the
-current synthetic tests as an original-task replay.
+The sprint is not complete: prompt revisions still need the original requester
+replay and case-level fixed/missed outcome join before they can be called
+resolved. Plugin promotion also does not yet replay the original requesting
+agent through its real task path. Health-check and replay-failure rollback need
+explicit coverage. Do not represent the current synthetic tests as an
+original-task replay.
 
 ## Research basis
 

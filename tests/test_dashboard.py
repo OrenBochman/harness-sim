@@ -103,6 +103,25 @@ class TestAdaptiveDashboard(unittest.TestCase):
         self.assertEqual(item['before_cohort']['n'], 3)
         self.assertEqual(item['parser_gain'], .04)
 
+    def test_prompt_revision_outcomes_are_exposed(self):
+        (self.run/'harness-learning.jsonl').write_text(
+            json.dumps({'role': 'harness', 'event': 'intervention',
+                        'event_id': 'prompt:1', 'status': 'promoted',
+                        'prompt_role': 'coder', 'prompt_version': 'ab12cd34',
+                        'fixer_prompt_version': 'ef56gh78'})+'\n'+
+            json.dumps({'role': 'harness', 'event': 'intervention_followup',
+                        'event_id': 'followup:1', 'intervention_id': 'prompt:1',
+                        'prompt_sample_n': 4, 'prompt_passed': 3,
+                        'prompt_missed': 1, 'prompt_pass_rate': .75,
+                        'prompt_mean_reward': .8, 'issue_status': 'recurring',
+                        'disposition': 'follow_up_required'})+'\n')
+        item = dashboard.snapshot()['interventions'][0]
+        self.assertEqual(item['prompt_role'], 'coder')
+        self.assertEqual(item['prompt_version'], 'ab12cd34')
+        self.assertEqual(item['prompt_sample_n'], 4)
+        self.assertEqual(item['prompt_missed'], 1)
+        self.assertEqual(item['disposition'], 'follow_up_required')
+
     def test_intervention_followup_closes_measurement(self):
         (self.run/'harness-learning.jsonl').write_text(
             json.dumps({'role': 'harness', 'event': 'intervention',

@@ -4,6 +4,7 @@ from collections import Counter,defaultdict
 import copy
 import importlib
 import json
+from pathlib import Path
 import random
 import sys
 from time import monotonic
@@ -32,6 +33,7 @@ import hopper
 from harness import Context
 from harness.roles import policy_for, configure as configure_roles
 from harness.config import load as load_runtime_config
+from harness.prompts import apply_role_prompt
 from harness.contracts import get_contract, planner_contract, test_spec_contract, validate as validate_contract
 from harness.feedback import Inbox
 from harness.circuit import CircuitBreaker
@@ -151,6 +153,8 @@ class Solver:
     def __init__(self,s):
         self.s = s
         runtime_path = s.config.get('runtime_config', 'harness.runtime.yaml')
+        self.prompt_path = Path(s.config.get(
+            'prompt_config', Path(__file__).resolve().with_name('harness.prompts.json')))
         try:
             self.runtime_config = load_runtime_config(runtime_path)
             configure_roles(self.runtime_config.get('roles', {}))
@@ -608,6 +612,8 @@ class Solver:
             meter = (f'Evidence units {session.left}/{session.allowance}. '
                      f'Current estimate {skills.units(prompt)} input units. Prior input tokens {usage["prompt_eval_count"]}. Be concise.\n')
             prompt = meter+prompt
+            prompt, prompt_meta = apply_role_prompt(
+                role, prompt, self.prompt_path)
             started=monotonic()
             role_policy = policy_for(role, limit=limit, temperature=temperature,
                                      thinking=think, structured=form is not None)
@@ -623,6 +629,10 @@ class Solver:
             self.orchestration.event('agent_call', role=role, model=call_model,
                              structured=role_policy.structured,
                              allowed_tools=list(role_policy.tools), limit=role_policy.limit,
+                             prompt_version=prompt_meta['prompt_version'],
+                             prompt_hash=prompt_meta['prompt_hash'],
+                             prompt_override_active=prompt_meta['prompt_override_active'],
+                             prompt_config_error=prompt_meta.get('prompt_config_error'),
                              source_attempt=i)
             role_tool = self.tool_context.get('active_agent_role')
             answer,u = role_tool.generate(prompt, seed=150000+i*32+len(calls), schema=form)
@@ -637,7 +647,9 @@ class Solver:
             add_usage(usage,u)
             calls.append(dict(role=role,model=call_model,thinking=think,allowed_tools=list(role_policy.tools),
                               preview=prompt[:480],preview_clipped=len(prompt)>480,
-                              prompt_hash=fp.digest(prompt),schema_version=2,stop=u.get('done_reason'),limit=limit,tokens=u.get('eval_count',0),input_tokens=u.get('prompt_eval_count',0),
+                              prompt_version=prompt_meta['prompt_version'],
+                              prompt_hash=prompt_meta['prompt_hash'],
+                              schema_version=2,stop=u.get('done_reason'),limit=limit,tokens=u.get('eval_count',0),input_tokens=u.get('prompt_eval_count',0),
                               estimated_input=skills.units(prompt),remaining=session.left,
                               context_window=context_window,context_saturated=context_saturated))
             if s.config.get('hopper'):

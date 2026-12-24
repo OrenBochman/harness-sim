@@ -5,11 +5,99 @@ from urllib.error import HTTPError
 from pathlib import Path
 
 from harness_agent import (HarnessImprovementLoop, HarnessPatchAgent, PatchProposal,
-                           collect_coder_reviews, collect_requests)
+                           collect_coder_reviews, collect_requests, update_to_diff)
+from harness.prompts import apply_role_prompt, revision_id
 from harness_agent import HARNESS_MODELS
 
 
 class HarnessAgentTest(unittest.TestCase):
+    def test_prompt_update_is_versioned_reversible_and_applies_at_call_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            config = repo / "harness.prompts.json"
+            config.write_text('{"schema_version": 1, "roles": {}}\n', encoding="utf-8")
+            update = {
+                "action": "update_prompt", "target": "coder", "old": "",
+                "new": "Preserve established behavior and state a focused hypothesis.",
+                "reason": "The coder repeats broad edits without checking prior behavior.",
+                "use_case": "Repeated broad parser changes",
+                "activation_point": "next coder call",
+                "expected_effect": "Focused edits retain correct behavior",
+                "replay_check": "Replay the original synthetic failure",
+            }
+            patch = update_to_diff(repo, update)
+            proposal = PatchProposal("prompt-request", patch)
+            agent = HarnessPatchAgent(repo, test_command=("python", "-c", "pass"))
+            agent.promote(proposal)
+
+            effective, metadata = apply_role_prompt("coder", "Base task.", config)
+            expected_version = revision_id("coder", update["new"])
+            self.assertIn(update["new"], effective)
+            self.assertEqual(metadata["prompt_version"], expected_version)
+            self.assertTrue(metadata["prompt_override_active"])
+            self.assertEqual(metadata["prompt_hash"], apply_role_prompt("coder", "Base task.", config)[1]["prompt_hash"])
+
+            agent.rollback(proposal.patch_id)
+            restored, metadata = apply_role_prompt("coder", "Base task.", config)
+            self.assertEqual(restored, "Base task.")
+            self.assertEqual(metadata["prompt_version"], "builtin")
+
+    def test_corrupt_prompt_config_keeps_builtin_prompt_active(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "harness.prompts.json"
+            path.write_text('{broken json', encoding="utf-8")
+            prompt, metadata = apply_role_prompt("reviewer", "Base task.", path)
+            self.assertEqual(prompt, "Base task.")
+            self.assertEqual(metadata["prompt_version"], "builtin")
+            self.assertEqual(metadata["prompt_config_error"], "JSONDecodeError")
+
+    def test_prompt_update_rejects_stale_old_text_and_unknown_role(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "harness.prompts.json").write_text(
+                '{"schema_version": 1, "roles": {}}\n', encoding="utf-8")
+            base = {"action": "update_prompt", "target": "coder", "old": "stale",
+                    "new": "Use a precise test.", "reason": "x"}
+            with self.assertRaisesRegex(ValueError, "old prompt text"):
+                update_to_diff(repo, base)
+            base.update(target="unknown role", old="")
+            with self.assertRaisesRegex(ValueError, "registered agent role"):
+                update_to_diff(repo, base)
+
+    def test_prompt_only_intervention_activates_next_call_without_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            config = repo / "harness.prompts.json"
+            config.write_text('{"schema_version": 1, "roles": {}}\n', encoding="utf-8")
+            scores = repo / "scores.jsonl"
+            request = {"harness_requests": [{"text": "coder needs more focused guidance"}]}
+            scores.write_text(json.dumps({"id": 1, **request}) + "\n" +
+                              json.dumps({"id": 2, **request}) + "\n", encoding="utf-8")
+            loop = HarnessImprovementLoop(repo, model="toy", threshold=2)
+            loop.agent.test_command = ("python", "-c", "pass")
+            update = {
+                "action": "update_prompt", "target": "coder", "old": "",
+                "new": "Prefer the smallest edit that preserves verified behavior.",
+                "reason": "Repeated broad edits damage existing cases.",
+                "use_case": "Repeated broad edits",
+                "activation_point": "next coder call",
+                "expected_effect": "Focused edits retain passing behavior",
+                "replay_check": "Replay the original synthetic failure",
+            }
+            def generate_prompt_update(*_args, **_kwargs):
+                loop.last_update = update
+                return update_to_diff(repo, update)
+            loop._generate = generate_prompt_update
+
+            result = loop.run(scores, checkpoint=True, block=3)
+            self.assertEqual(result["action"], "update_prompt")
+            self.assertFalse(result["restart_required"])
+            self.assertEqual(result["hot_load_status"], "next_call")
+            effective, metadata = apply_role_prompt("coder", "Next call.", config)
+            self.assertIn(update["new"], effective)
+            self.assertEqual(result["prompt_version"], metadata["prompt_version"])
+
     def test_small_coder_is_in_adaptive_pool(self):
         self.assertIn("qwen2.5-coder:1.5b", HARNESS_MODELS)
         self.assertIn("codegemma:2b", HARNESS_MODELS)

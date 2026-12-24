@@ -57,6 +57,41 @@ class TestMeta(TestCase):
         self.assertIn(('rollback', 'patch'), events)
         self.assertTrue(any(event[0] == 'record' for event in events))
 
+    def test_prompt_intervention_measurement_is_scoped_to_version(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            from harness.prompts import revision_id
+            prompt_version = revision_id('coder', 'Use focused edits.')
+            study = object.__new__(meta.Study)
+            study.folder = folder
+            from learning_ledgers import LearningLedger
+            study.coder_learning = LearningLedger(folder/'coder-learning.jsonl', 'coder')
+            study.harness_learning = LearningLedger(folder/'harness-learning.jsonl', 'harness')
+            study.coder_learning.append('attempt', event_id='attempt:1', status='accepted',
+                                        attempt_id=1, reward=.5, cost=1)
+            study.coder_learning.append('attempt', event_id='attempt:2', status='rejected',
+                                        attempt_id=2, reward=.4, cost=1)
+            study.harness_learning.append(
+                'intervention', event_id='prompt:one', status='promoted',
+                request_id='request-one', patch_id='patch-one', attempt_id=1,
+                request_count_before=1, prompt_role='coder', prompt_version=prompt_version,
+                before_cohort={'n': 1, 'mean_reward': .5})
+            (folder/'scores.jsonl').write_text(
+                json.dumps({'id': 1, 'model': 'toy', 'passed': True, 'reward': .5,
+                            'calls': [{'role': 'coder', 'prompt_version': 'builtin'}]}) + '\n' +
+                json.dumps({'id': 2, 'model': 'toy', 'passed': False, 'reward': .4,
+                            'calls': [{'role': 'coder', 'prompt_version': prompt_version}]}) + '\n',
+                encoding='utf-8')
+
+            study.close_intervention_measurements()
+            followup = [row for row in study.harness_learning.rows()
+                        if row.get('event') == 'intervention_followup'][-1]
+            self.assertEqual(followup['prompt_sample_n'], 1)
+            self.assertEqual(followup['prompt_passed'], 0)
+            self.assertEqual(followup['prompt_missed'], 1)
+            self.assertEqual(followup['prompt_cases'][0]['attempt_id'], 2)
+            self.assertEqual(followup['prompt_version'], prompt_version)
+
     def test_retrieval_and_ucb(self):
         scores = bm25('headword link', [terms('headword link'),terms('table')])
         self.assertGreater(scores[0],scores[1])

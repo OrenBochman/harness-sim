@@ -142,7 +142,7 @@ or existing process. Do not attach private files to an agent or give it an
 external service with access to those files. For untrusted tools use an
 isolated account or machine with no access to the collection.
 
-Run tests with `.venv/bin/python -m unittest discover -s tests -q`. Tests create artificial
+Run tests with `.venv/bin/python -m unittest discover -s tests -t . -q`. Tests create artificial
 books in temporary directories and never need the live inbox.
 
 ## Linked paragraph indexes

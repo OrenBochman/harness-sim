@@ -32,6 +32,7 @@ import hopper
 from baml_contracts import EditProposal, parse_edit_response, parse_json_response
 from harness import Context, run_agent
 from harness.contracts import get_contract
+from harness.prompts import apply_role_prompt, revision_id
 
 
 # Models from local_models_use_cases.csv that are practical on an 8 GB GPU.
@@ -59,7 +60,7 @@ def _safe_target(target: Path, *, allow_root_harness: bool = False) -> None:
     allowed_root_files = {
         "meta_trial.py", "solve_mode.py", "hopper.py", "dashboard.py",
         "plugins.py", "harness_agent.py", "baml_contracts.py", "plan_contract.py",
-        "harness.runtime.yaml", "harness.runtime.yml",
+        "harness.runtime.yaml", "harness.runtime.yml", "harness.prompts.json",
     }
     if (len(target.parts) == 1 and target.name not in allowed_root_files
             and not (allow_root_harness and target.name == "harness.py")):
@@ -116,7 +117,43 @@ def edit_to_diff(repo: str | Path, edit: EditProposal) -> str:
 def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
     """Validate a typed harness action, then use the deterministic edit path."""
     action = update.get('action')
-    target = Path(str(update.get('target', '')))
+    target_text = str(update.get('target', ''))
+    if action == 'update_prompt':
+        from harness.roles import ROLE_POLICIES
+        from harness.prompts import apply_role_prompt, revision_id
+        role = target_text.strip()
+        if role not in ROLE_POLICIES:
+            raise ValueError('update_prompt target must be a registered agent role')
+        old_text = str(update.get('old', ''))
+        new_text = str(update.get('new', ''))
+        if not new_text.strip() or len(new_text) > 4000:
+            raise ValueError('prompt revision must contain 1 to 4000 characters')
+        root = Path(repo).resolve()
+        target = Path('harness.prompts.json')
+        _safe_target(target)
+        _reject_symlink_path(root, target)
+        path = root / target
+        source = path.read_text(encoding='utf-8') if path.is_file() else '{\n  "schema_version": 1,\n  "roles": {}\n}\n'
+        try:
+            config = json.loads(source)
+        except json.JSONDecodeError as exc:
+            raise ValueError('prompt config is not valid JSON') from exc
+        if (not isinstance(config, dict) or config.get('schema_version') != 1
+                or not isinstance(config.get('roles'), dict)):
+            raise ValueError('prompt config has an unsupported shape')
+        current = config['roles'].get(role, {})
+        current_text = current.get('text', '') if isinstance(current, dict) else ''
+        if current_text != old_text:
+            raise ValueError('old prompt text does not match the current role revision')
+        config['roles'][role] = {
+            'text': new_text,
+            'version': revision_id(role, new_text),
+        }
+        after = json.dumps(config, ensure_ascii=False, indent=2) + '\n'
+        return ''.join(difflib.unified_diff(
+            source.splitlines(True), after.splitlines(True),
+            fromfile='a/harness.prompts.json', tofile='b/harness.prompts.json', n=3))
+    target = Path(target_text)
     if action not in {'update_plugin', 'add_plugin', 'update_config', 'update_baml', 'edit_file'}:
         raise ValueError('unknown harness update action')
     if target.is_absolute() or '..' in target.parts:
@@ -336,7 +373,7 @@ class HarnessPatchAgent:
 
     def __init__(self, repo: str | Path, store: str | Path | None = None,
                  test_command: tuple[str, ...] = ("python", "-m", "unittest", "discover",
-                                                  "-s", "tests", "-p", "test_*.py")):
+                                                  "-s", "tests", "-t", ".", "-p", "test_*.py")):
         self.repo = Path(repo).resolve()
         _safe_path(self.repo)
         self.store = Path(store or self.repo / ".harness" / "patches")
@@ -560,6 +597,7 @@ class HarnessImprovementLoop:
                                           half_life=thompson_half_life)
         self.current_model: str | None = None
         self.last_prompt = ""
+        self.last_prompt_metadata: dict[str, Any] = {}
         self.last_answer = ""
         self.last_update: dict[str, Any] = {}
         self.handled: set[str] = set()
@@ -620,6 +658,15 @@ class HarnessImprovementLoop:
             if logger_factory >= 0:
                 sample += plugins[logger_factory:plugins.find("\n\ndef ", logger_factory + 1)]
             parts.append("\n# REAL EXISTING PLUGIN EXAMPLE\n" + sample[:1500])
+
+        prompt_source = read("harness.prompts.json")
+        try:
+            prompt_config = json.loads(prompt_source or '{"schema_version":1,"roles":{}}')
+            prompt_roles = prompt_config.get("roles", {})
+            parts.append("\n# CURRENT ROLE PROMPT REVISIONS\n" +
+                         json.dumps(prompt_roles, ensure_ascii=False, sort_keys=True)[:1800])
+        except (ValueError, AttributeError):
+            parts.append("\n# CURRENT ROLE PROMPT REVISIONS\nInvalid prompt config; repair it before proposing an update.")
 
         context_source = read("harness/context.py")
         method_start = context_source.find("    def hot_swap(")
@@ -771,6 +818,9 @@ class HarnessImprovementLoop:
         if "harness package targets" in lowered or "module name" in lowered:
             return ("For update_plugin, target an existing .py module directly under harness/. "
                     "For add_plugin, give a module name; the harness chooses the folder.")
+        if "old prompt text" in lowered or "registered agent role" in lowered:
+            return ("Use a registered role name exactly. Copy the current role modifier into old; "
+                    "use an empty old value only when that role has no active modifier. Keep new concise.")
         if "module already exists" in lowered:
             return ("The proposed add_plugin target already exists. Change the action to "
                     "update_plugin and target that existing module directly under harness/. "
@@ -793,11 +843,19 @@ class HarnessImprovementLoop:
         prompt = ("You are the harness-maintenance agent. A repeated SIM request is below. "
                   "Choose exactly one action and return ONLY one JSON object with fields "
                   "action, target, old, new, reason, use_case, activation_point, "
-                  "expected_effect, replay_check. Allowed actions are update_plugin "
+                  "expected_effect, replay_check. Allowed actions are update_prompt "
+                  "(add a role-specific prompt modifier), update_plugin "
                   "(modify an existing plugin), add_plugin (add a plugin implementation or "
                   "registration), update_config (modify harness.runtime.yaml), update_baml "
                   "(modify a contract module), and edit_file (a small supporting harness edit). "
-                  "target is a repository-relative path except add_plugin, where target is a module name. "
+                  "For update_prompt, target is a registered agent role, old is its exact current "
+                  "prompt modifier (empty if none), and new is concise role-specific guidance. "
+                  "Prompt modifiers are versioned by content hash and activate on the next call. "
+                  "Keep prompt modifiers general: never include book text, reference content, "
+                  "private data, credentials, or task-specific examples. Use this softer action "
+                  "when wording can address the issue without code. "
+                  "For other actions target is a repository-relative path except add_plugin, "
+                  "where target is a module name. "
                   "For edits, old and new must be exact current text "
                   "snippets and must differ; the harness creates the unified diff itself. "
                   "Return one JSON object only, with double quoted keys and string values. "
@@ -826,12 +884,9 @@ class HarnessImprovementLoop:
                   "Use prior "
                   "intervention history to avoid failed edits, extend partial fixes, and recommend "
                   "rollback when measured evidence shows regression.\n\n"
-                  "ONE-SHOT EXAMPLE (copy the structure, then implement the request):\n" +
-                  r'''{"action":"add_plugin","target":"sample","old":"","new":"from typing import Any\n\nclass SamplePlugin:\n    \"\"\"Implement the requested behavior in this plugin.\"\"\"\n    def __init__(self, context: Any, options: dict[str, Any]):\n        self.context = context\n        self.options = options\n\n    def run(self, value):\n        # IMPLEMENT THE REQUESTED BEHAVIOR HERE.\n        raise NotImplementedError(\"replace this stub\")\n\ndef sample_plugin(context: Any, options: dict[str, Any]):\n    # Keep this factory so Context.plugin() can construct the plugin.\n    return SamplePlugin(context, options)\n","reason":"explain the fix","use_case":"the exact failure described in the request","activation_point":"the active caller that handles the affected input","expected_effect":"the requested behavior changes on that input","replay_check":"replay the original failing case with a synthetic fixture"}''' +
-                  "\nThe comment and NotImplementedError mark the implementation site; replace both with "
-                  "working request-specific code. Never leave a stub, pass, NotImplementedError, "
-                  "or identity behavior in the final plugin. The example does not solve the request. "
-                  "Keep the class/factory shape and use the real examples below for conventions.\n\nREQUEST: " + request.text +
+                  "PROMPT-ONLY EXAMPLE (adapt the role and wording to the request):\n" +
+                  r'''{"action":"update_prompt","target":"coder","old":"","new":"State the smallest evidence-backed change and preserve verified behavior.","reason":"Repeated edits ignore passing controls.","use_case":"The coder repeats broad edits after a regression.","activation_point":"the next coder call","expected_effect":"the edit targets the observed failure and keeps controls passing","replay_check":"replay the original failing case and its passing controls"}''' +
+                  "\nUse update_prompt when focused guidance can address the issue. Use code changes only when the behavior requires them.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
                   ("\nFOLLOW-UP OF REQUEST: " + request.parent_request_id
                    if request.parent_request_id else "") +
@@ -840,6 +895,8 @@ class HarnessImprovementLoop:
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
                    "\nUse a different repair strategy; do not repeat the failed response." if retry_reason else "") +
                   "\n\nSOURCE CONTEXT:" + self._context(request.text))
+        prompt, self.last_prompt_metadata = apply_role_prompt(
+            "harness", prompt, self.repo / "harness.prompts.json")
         self.last_prompt = prompt
         schema = get_contract("harness_update")
         runtime = Context.for_agent(model, contracts={"harness_update": schema}, limit=900)
@@ -1115,8 +1172,11 @@ class HarnessImprovementLoop:
                     stream.write(json.dumps({
                         "kind": "harness_to_harness_promoted",
                         "request_id": request.request_id,
+                        "source_attempt": request.source_attempt,
                         "patch_id": proposal.patch_id,
                         "model": model,
+                        "fixer_prompt_version": self.last_prompt_metadata.get("prompt_version"),
+                        "fixer_prompt_hash": self.last_prompt_metadata.get("prompt_hash"),
                         "intent": request.text,
                         "use_case": self.last_update.get("use_case", request.text),
                         "activation_point": self.last_update.get("activation_point"),
@@ -1127,11 +1187,41 @@ class HarnessImprovementLoop:
                         "validation_detail": self.agent.last_validation.get("detail"),
                         "action": self.last_update.get("action"),
                         "target": self.last_update.get("target"),
+                        "prompt_role": (self.last_update.get("target")
+                                        if self.last_update.get("action") == "update_prompt" else None),
+                        "prompt_version": (revision_id(str(self.last_update.get("target", "")),
+                                                        str(self.last_update.get("new", "")))
+                                           if self.last_update.get("action") == "update_prompt" else None),
                         "files": re.findall(r"^\+\+\+ b/(.+)$", patch, re.M),
                         "request_count": request.count,
                     }, sort_keys=True) + "\n")
             except (OSError, ValueError) as exc:
                 self.report(f"Could not persist harness promotion state: {exc}")
+        if self.last_update.get("action") == "update_prompt":
+            prompt_role = str(self.last_update.get("target", ""))
+            prompt_version = revision_id(prompt_role, str(self.last_update.get("new", "")))
+            self.report(f"Harness prompt revision {prompt_role}:{prompt_version} activated next call; continuing without restart")
+            return {"status": "promoted", "request_id": request.request_id,
+                    "patch_id": proposal.patch_id, "patch": str(path), "model": model,
+                    "intent": request.text,
+                    "use_case": self.last_update.get("use_case", request.text),
+                    "activation_point": "next agent-call boundary",
+                    "expected_effect": self.last_update.get("expected_effect"),
+                    "replay_check": self.last_update.get("replay_check"),
+                    "rationale": self.last_update.get("reason"),
+                    "action": "update_prompt", "target": prompt_role,
+                    "prompt_role": prompt_role, "prompt_version": prompt_version,
+                    "files": re.findall(r"^\+\+\+ b/(.+)$", patch, re.M),
+                    "request_count_before": request.count,
+                    "source_attempt": request.source_attempt,
+                    "request_kind": request.kind,
+                    "parent_request_id": request.parent_request_id,
+                    "fixer_prompt_version": self.last_prompt_metadata.get("prompt_version"),
+                    "fixer_prompt_hash": self.last_prompt_metadata.get("prompt_hash"),
+                    "validation_status": self.agent.last_validation.get("status"),
+                    "validation_detail": self.agent.last_validation.get("detail"),
+                    "hot_load_status": "next_call", "restart_required": False,
+                    "seconds": round(monotonic() - started, 4)}
         orphan = (self._unwired_added_plugin(patch)
                   if request.kind != "integration_followup" else None)
         followup = (self._queue_plugin_integration(sim_path, request, orphan, model)
@@ -1154,6 +1244,8 @@ class HarnessImprovementLoop:
                     "integration_request_id": followup.request_id,
                     "request_kind": request.kind,
                     "parent_request_id": request.parent_request_id,
+                    "fixer_prompt_version": self.last_prompt_metadata.get("prompt_version"),
+                    "fixer_prompt_hash": self.last_prompt_metadata.get("prompt_hash"),
                     "validation_status": self.agent.last_validation.get("status"),
                     "validation_detail": self.agent.last_validation.get("detail"),
                     "request_count_before": request.count,

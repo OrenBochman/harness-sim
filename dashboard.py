@@ -110,13 +110,18 @@ def intervention_records(folder, limit=100):
         merged = dict(row)
         followup = followups.get(event_id, {})
         for key in ('after_cohort', 'parser_gain', 'diagnostic_gain',
-                    'regression_risk', 'rollback'):
+                    'regression_risk', 'rollback', 'prompt_sample_n', 'prompt_passed',
+                    'prompt_missed', 'prompt_pass_rate', 'prompt_mean_reward',
+                    'prompt_cases', 'issue_status', 'disposition'):
             if key in followup:
                 merged[key] = followup[key]
         rows.append({key: merged.get(key) for key in (
             'timestamp', 'event_id', 'status', 'request_id', 'patch_id', 'model', 'reason',
             'cost', 'before_cohort', 'after_cohort', 'parser_gain',
-            'diagnostic_gain', 'regression_risk', 'rollback', 'restart_required')})
+            'diagnostic_gain', 'regression_risk', 'rollback', 'restart_required',
+            'prompt_role', 'prompt_version', 'fixer_prompt_version',
+            'prompt_sample_n', 'prompt_passed', 'prompt_missed',
+            'prompt_pass_rate', 'prompt_mean_reward', 'issue_status', 'disposition')})
     return rows
 
 
