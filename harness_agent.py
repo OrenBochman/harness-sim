@@ -558,7 +558,9 @@ class HarnessImprovementLoop:
                   "target is a repository-relative path except add_plugin, where target is a module name. "
                   "For edits, old and new must be exact current text "
                   "snippets and must differ; the harness creates the unified diff itself. "
-                  "Do not return Markdown or a diff. "
+                  "Return one JSON object only, with double quoted keys and string values. "
+                  "Do not return Markdown, code fences, commentary, or a diff. For add_plugin, "
+                  "new must be complete Python source code only, never YAML or a description. "
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
                   "requires a change. For update_plugin, target plugins.py or an existing module "
@@ -577,26 +579,44 @@ class HarnessImprovementLoop:
         schema = get_contract("harness_update")
         runtime = Context.for_agent(model, contracts={"harness_update": schema}, limit=900)
         try:
-            try:
-                answer = run_agent(runtime, prompt, seed=9017 + request.count,
-                                   temperature=.2, limit=900, schema=schema,
-                                   contract="harness_update")
-            except HTTPError as exc:
-                if exc.code != 400:
-                    raise
-                # Some Ollama model/template combinations reject JSON schema
-                # mode. Retry as plain text while retaining local BAML checks.
-                answer = run_agent(runtime, prompt +
-                                   "\nReturn exactly one JSON object matching the requested fields; "
-                                   "the response will be validated locally.",
-                                   seed=9018 + request.count, temperature=.2, limit=900,
-                                   contract="harness_update")
+            last_error: ValueError | None = None
+            for attempt in range(2):
+                attempt_prompt = prompt
+                if attempt and last_error:
+                    attempt_prompt += (
+                        "\nFORMAT REPAIR REQUIRED: the previous response failed local validation: "
+                        + str(last_error)[:300]
+                        + "\nReturn a corrected single JSON object. If action is add_plugin, "
+                          "the new field must contain valid Python module source only."
+                    )
+                try:
+                    try:
+                        answer = run_agent(runtime, attempt_prompt,
+                                           seed=9017 + request.count + attempt,
+                                           temperature=.2, limit=900, schema=schema,
+                                           contract="harness_update")
+                    except HTTPError as exc:
+                        if exc.code != 400:
+                            raise
+                        # Some Ollama model/template combinations reject schema mode.
+                        answer = run_agent(runtime, attempt_prompt +
+                                           "\nReturn exactly one JSON object matching the contract. "
+                                           "No code fences or explanation; new plugin content is Python.",
+                                           seed=9018 + request.count + attempt,
+                                           temperature=.2, limit=900,
+                                           contract="harness_update")
+                    self.last_answer = answer
+                    update = parse_json_response(answer, schema)
+                    patch = update_to_diff(self.repo, update)
+                    self.last_update = update
+                    return patch
+                except ValueError as exc:
+                    last_error = exc
+                    if attempt:
+                        raise
+            raise last_error or ValueError("harness model returned no valid update")
         finally:
             runtime.close()
-        self.last_answer = answer
-        update = parse_json_response(answer, schema)
-        self.last_update = update
-        return update_to_diff(self.repo, update)
 
     def _retry_message(self, sim_path: str | Path | None, request: HarnessRequest,
                        reason: str, block: int) -> None:

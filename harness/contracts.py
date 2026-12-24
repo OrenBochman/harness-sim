@@ -50,13 +50,15 @@ CONTRACTS: dict[str, dict[str, Any]] = {
     "harness_update": _object(
         ["action", "target", "old", "new", "reason"],
         {"action": {"type": "string", "minLength": 1, "maxLength": 40,
-                    "description": "Use add_plugin only for valid Python module source; use update_config for YAML configuration.",
+                    "description": "Use add_plugin only when new contains a complete valid Python module. Use update_config for YAML configuration.",
                     "enum": ["update_plugin", "add_plugin", "update_config",
                              "update_baml", "edit_file"]},
          "target": {"type": "string", "minLength": 1, "maxLength": 240,
-                    "description": "For add_plugin, supply a module name; the harness writes harness/<name>.py. Never target root-level harness.py."},
-         "old": {"type": "string", "maxLength": 12000},
-         "new": string(12000),
+                    "description": "Use an approved repository-relative path. For add_plugin, give only a module name; the harness writes harness/<name>.py. Never target root-level harness.py."},
+         "old": {"type": "string", "maxLength": 12000,
+                 "description": "For existing files, copy an exact unique source snippet. For add_plugin, leave empty."},
+         "new": {"type": "string", "maxLength": 12000,
+                 "description": "For add_plugin, provide Python source only, without Markdown fences or explanation. Otherwise provide the exact replacement snippet."},
          "reason": string(1000)}),
 }
 
