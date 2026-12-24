@@ -549,6 +549,29 @@ class HarnessImprovementLoop:
                 parts.append(f"\n# FILE {name}\n{path.read_text(errors='replace')[:2200]}")
         return "".join(parts)
 
+    @staticmethod
+    def _correction_guidance(error: str) -> str:
+        """Translate a validator error into a concrete next-response instruction."""
+        lowered = error.lower()
+        if "expected one json object" in lowered:
+            return ("Return exactly one valid JSON object, with no prose or Markdown fences. "
+                    "Escape newlines inside JSON string values.")
+        if "valid python" in lowered or "plugin content" in lowered:
+            return ("Use action add_plugin only with a complete Python module in new. Do not put "
+                    "YAML, a filename, Markdown, or explanations in new.")
+        if "harness package targets" in lowered or "module name" in lowered:
+            return ("For update_plugin, target an existing .py module directly under harness/. "
+                    "For add_plugin, give a module name; the harness chooses the folder.")
+        if "outside the approved harness repair scope" in lowered:
+            return ("Choose only an approved harness or solver file shown in SOURCE CONTEXT. "
+                    "Do not choose a subdirectory outside harness/.")
+        if "old edit text occurs" in lowered:
+            return ("For an existing file, copy a shorter exact source snippet from SOURCE CONTEXT "
+                    "that occurs once. If adding a module, use add_plugin and leave old empty.")
+        if "identical" in lowered or "diff is empty" in lowered:
+            return "Make a real change: old and new must differ and produce a non-empty edit."
+        return "Correct the response to satisfy the reported local validation error exactly."
+
     def _generate(self, request: HarnessRequest, model: str | None = None,
                   retry_reason: str = "") -> str:
         model = model or self.model
@@ -587,17 +610,15 @@ class HarnessImprovementLoop:
         runtime = Context.for_agent(model, contracts={"harness_update": schema}, limit=900)
         try:
             last_error: ValueError | None = None
-            for attempt in range(2):
+            for attempt in range(3):
                 attempt_prompt = prompt
                 if attempt and last_error:
+                    guidance = self._correction_guidance(str(last_error))
                     attempt_prompt += (
-                        "\nFORMAT REPAIR REQUIRED: the previous response failed local validation: "
+                        f"\nCORRECTION REQUIRED (attempt {attempt + 1}/3): the previous response "
+                        "failed local validation with this exact issue: "
                         + str(last_error)[:300]
-                        + "\nReturn a corrected single JSON object. If action is add_plugin, "
-                          "new must contain valid Python "
-                          "module source only. Harness modules must be directly under harness/; "
-                          "the harness selects that directory and module paths are not write paths. "
-                          "the only nested allowed target is harness/contracts.py."
+                        + "\nDo this: " + guidance
                     )
                 try:
                     try:
@@ -622,9 +643,13 @@ class HarnessImprovementLoop:
                     return patch
                 except ValueError as exc:
                     last_error = exc
-                    if attempt:
+                    if attempt < 2:
+                        self.report(
+                            f"Harness model {model} response {attempt + 1}/3 rejected: "
+                            f"{exc}; requesting a specific correction")
+                    else:
                         raise ValueError(
-                            f"model update invalid after {attempt + 1} attempts: {exc}") from exc
+                            f"model update invalid after 3 attempts: {exc}") from exc
             raise last_error or ValueError("harness model returned no valid update")
         finally:
             runtime.close()
