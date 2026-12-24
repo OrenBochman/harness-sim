@@ -10,7 +10,7 @@ fixtures must be used for development; do not inspect or process private
 
 ### Solve and verify
 
-- [ ] Solve a third book with an auditable explanation. Start with B5, then B23;
+- [ ] Solve a seventh book with an auditable explanation. Start with B5, then B23;
   keep bounded diagnostic slots for B1/B12, B15, and B22. The four real B5
   cases still need confirmation. Use `experiment meta --resume --model all` to
   resume across the available model roster when appropriate.
@@ -136,6 +136,10 @@ fixtures must be used for development; do not inspect or process private
 - [ ] Explore permutation feature importance and SHAP for feature attribution;
   test whether fishbone branches are independent or interact before using
   these explanations to guide policy changes.
+
+## P4 - Ideas to explore
+
+- [ ] shrinkwrap files for token economy.
 
 ## Current status
 
