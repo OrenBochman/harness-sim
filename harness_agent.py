@@ -64,6 +64,8 @@ def _safe_target(target: Path) -> None:
     if len(target.parts) == 1 and target.name not in allowed_root_files:
         raise ValueError("target is outside the approved harness repair scope")
     if target.parts and target.parts[0] == "harness":
+        if target == Path("harness/contracts.py"):
+            return
         if len(target.parts) != 2 or target.suffix != ".py":
             raise ValueError("harness package targets must be Python modules directly under harness/")
     elif len(target.parts) != 1:
@@ -119,6 +121,8 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
     if target.is_absolute() or '..' in target.parts:
         raise ValueError('update target escapes repository')
     _safe_target(target)
+    if action == 'add_plugin' and len(target.parts) != 1:
+        raise ValueError('add_plugin target must be a simple module name, without a path')
     if action == 'update_plugin':
         if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
             raise ValueError('plugin actions must target plugins.py or harness modules')
@@ -126,7 +130,7 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         if target.name not in {'harness.runtime.yaml', 'harness.runtime.yml'}:
             raise ValueError('update_config must target harness.runtime.yaml')
     elif action == 'update_baml':
-        if target.name not in {'harness.contracts.py', 'baml_contracts.py', 'plan_contract.py'}:
+        if target.as_posix() not in {'harness/contracts.py', 'baml_contracts.py', 'plan_contract.py'}:
             raise ValueError('update_baml must target a contract module')
     repo_root = Path(repo).resolve()
     if action == 'add_plugin' and target != Path('plugins.py'):
@@ -563,9 +567,11 @@ class HarnessImprovementLoop:
                   "new must be complete Python source code only, never YAML or a description. "
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
-                  "requires a change. For update_plugin, target plugins.py or an existing module "
-                  "under harness/. For add_plugin, provide a module name; the harness places new "
-                  "Python modules under harness/ automatically. Never create a root-level "
+                  "requires a change. For update_plugin, target plugins.py or an existing Python "
+                  "module directly inside harness/; do not use subdirectories. For update_baml, "
+                  "use harness/contracts.py, baml_contracts.py, or plan_contract.py. For "
+                  "add_plugin, target a simple module name with no slash or directory; the harness "
+                  "places the new Python module directly under harness/ automatically. Never create a root-level "
                   "harness.py, because it shadows the harness/ package. Never put YAML or other "
                   "configuration text in a .py module; use update_config with "
                   "harness.runtime.yaml for configuration. Never target data, books, references, "
@@ -587,7 +593,9 @@ class HarnessImprovementLoop:
                         "\nFORMAT REPAIR REQUIRED: the previous response failed local validation: "
                         + str(last_error)[:300]
                         + "\nReturn a corrected single JSON object. If action is add_plugin, "
-                          "the new field must contain valid Python module source only."
+                          "target must be a simple module name and new must contain valid Python "
+                          "module source only. Harness modules must be directly under harness/; "
+                          "the only nested allowed target is harness/contracts.py."
                     )
                 try:
                     try:
@@ -613,7 +621,8 @@ class HarnessImprovementLoop:
                 except ValueError as exc:
                     last_error = exc
                     if attempt:
-                        raise
+                        raise ValueError(
+                            f"model update invalid after {attempt + 1} attempts: {exc}") from exc
             raise last_error or ValueError("harness model returned no valid update")
         finally:
             runtime.close()
