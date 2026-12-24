@@ -79,6 +79,8 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
         raise ValueError('unknown harness update action')
     if target.is_absolute() or '..' in target.parts:
         raise ValueError('update target escapes repository')
+    if any(part in {'data','ingest','injest','injesr','wiki'} for part in target.parts):
+        raise ValueError('private data path in update target')
     if action in {'update_plugin', 'add_plugin'}:
         if target.name != 'plugins.py' and not (target.parts and target.parts[0] == 'harness'):
             raise ValueError('plugin actions must target plugins.py or harness modules')
@@ -90,8 +92,8 @@ def update_to_diff(repo: str | Path, update: dict[str, Any]) -> str:
             raise ValueError('update_baml must target a contract module')
     new_path = Path(repo).resolve() / target
     if action == 'add_plugin' and not new_path.is_file():
-        if target.suffix != '.py' or not target.parts or target.parts[0] != 'harness':
-            raise ValueError('new plugins must be Python modules under harness/')
+        if target.suffix != '.py' or not target.parts or (len(target.parts) > 1 and target.parts[0] != 'harness'):
+            raise ValueError('new plugins must be root Python modules or live under harness/')
         content = str(update.get('new', ''))
         if not content.strip():
             raise ValueError('new plugin content is empty')
@@ -436,8 +438,8 @@ class HarnessImprovementLoop:
                   "Never touch data/, books, references, "
                   "credentials, or experiment output. Preserve existing behavior unless the request "
                   "requires a change. For update_plugin, target plugins.py or an existing module "
-                  "under harness/. For add_plugin, target plugins.py or a new .py module under "
-                  "harness/; never create a new module at the repository root. If editing an "
+                  "under harness/. For add_plugin, target plugins.py, a new root-level .py module, "
+                  "or a new .py module under harness/ (prefer harness/). If editing an "
                   "existing file, old must match exactly once.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
