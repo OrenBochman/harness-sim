@@ -50,7 +50,7 @@ CONTRACTS: dict[str, dict[str, Any]] = {
     "harness_update": _object(
         ["action", "target", "old", "new", "reason"],
         {"action": {"type": "string", "minLength": 1, "maxLength": 40,
-                    "description": "Use add_plugin only when new contains a complete valid Python module with a top-level function/class or named plugin registration. Imports alone do not implement a plugin. Use update_config for YAML configuration.",
+                    "description": "Use add_plugin only when new contains a complete valid Python module with a top-level function/class or named plugin registration. Implement the requested behavior; do not leave stubs, pass, NotImplementedError, or identity behavior. Imports alone do not implement a plugin. Use update_config for YAML configuration.",
                     "enum": ["update_plugin", "add_plugin", "update_config",
                              "update_baml", "edit_file"]},
          "target": {"type": "string", "minLength": 1, "maxLength": 240,

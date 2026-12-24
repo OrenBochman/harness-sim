@@ -684,10 +684,12 @@ class HarnessImprovementLoop:
                   "harness.runtime.yaml for configuration. Never target data, books, references, "
                   "experiments, run output, or vendored assets. If editing an "
                   "existing file, old must match exactly once.\n\n"
-                  "ONE-SHOT EXAMPLE (copy shape, adapt behavior):\n" +
-                  r'''{"action":"add_plugin","target":"sample","old":"","new":"from typing import Any\n\nclass SamplePlugin:\n    def __init__(self, context: Any, options: dict[str, Any]):\n        self.context = context\n        self.options = options\n\n    def run(self, value):\n        return value\n\ndef sample_plugin(context: Any, options: dict[str, Any]):\n    return SamplePlugin(context, options)\n","reason":"add a plugin implementation"}''' +
-                  "\nThis is a stub example; replace run() with the requested behavior. Keep a factory "
-                  "function and plugin class, and use the real examples below.\n\nREQUEST: " + request.text +
+                  "ONE-SHOT EXAMPLE (copy the structure, then implement the request):\n" +
+                  r'''{"action":"add_plugin","target":"sample","old":"","new":"from typing import Any\n\nclass SamplePlugin:\n    \"\"\"Implement the requested behavior in this plugin.\"\"\"\n    def __init__(self, context: Any, options: dict[str, Any]):\n        self.context = context\n        self.options = options\n\n    def run(self, value):\n        # IMPLEMENT THE REQUESTED BEHAVIOR HERE.\n        raise NotImplementedError(\"replace this stub\")\n\ndef sample_plugin(context: Any, options: dict[str, Any]):\n    # Keep this factory so Context.plugin() can construct the plugin.\n    return SamplePlugin(context, options)\n","reason":"implement the requested plugin behavior"}''' +
+                  "\nThe comment and NotImplementedError mark the implementation site; replace both with "
+                  "working request-specific code. Never leave a stub, pass, NotImplementedError, "
+                  "or identity behavior in the final plugin. The example does not solve the request. "
+                  "Keep the class/factory shape and use the real examples below for conventions.\n\nREQUEST: " + request.text +
                   "\nCOUNT: " + str(request.count) + "\nSOURCE BOOK: " + str(request.book) +
                   ("\nPREVIOUS HARNESS FAILURE: " + retry_reason +
                    "\nUse a different repair strategy; do not repeat the failed response." if retry_reason else "") +
