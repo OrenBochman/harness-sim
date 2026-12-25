@@ -138,15 +138,15 @@ fixtures must be used for development; do not inspect or process private
   test whether fishbone branches are independent or interact before using
   these explanations to guide policy changes.
 
-
 ## P4 - Ideas to explore
 
 - [ ] Split the dashboard into tabs for different types of metrics and controls, improving navigation and usability.
 - [ ] Add dashboard tabs to list harness improvement attempts and their outcomes, including successful and failed attempts.
 - [ ] shrinkwrap files for token economy.
 - [ ] migrate the experiment to a graph and
-- [ ] migrate journals to parquets for efficient storage and retrieval of experiment data.
-
+- [x] Segment experiment journals into 30-row active JSONL tails and batched Parquet parts; add legacy migration and scored-only run queries.
+- [ ] Add summary-backed retention and pruning for old Parquet parts while preserving unresolved intervention lineage and useful score aggregates.
+- [ ] create an except of the current experiment -- basically all that scored steps that made progress, their sim messages and journal enteries.
 
 ## Current status
 

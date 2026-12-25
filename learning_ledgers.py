@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from experiment_journal import append_record, iter_records
+
 
 ROLES = frozenset(("coder", "harness"))
 
@@ -36,14 +38,8 @@ class LearningLedger:
                            if row.get("event_id")}
 
     def rows(self) -> list[dict[str, Any]]:
-        if not self.path.is_file():
-            return []
         rows = []
-        for line in self.path.read_text(errors="replace").splitlines():
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        for row in iter_records(self.path):
             if isinstance(row, dict) and row.get("role") == self.role:
                 rows.append(row)
         return rows
@@ -68,7 +64,6 @@ class LearningLedger:
             "parent": parent, "request_id": request_id, "patch_id": patch_id,
             "rollback": rollback, **details,
         }
-        with self.path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(row, sort_keys=True) + "\n")
+        append_record(self.path, row)
         self._event_ids.add(event_id)
         return row

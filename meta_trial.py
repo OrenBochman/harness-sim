@@ -23,6 +23,7 @@ import sim_trial as sim
 from sim_trial import trial
 from trial_control import Controller
 from learning_ledgers import LearningLedger, cohort_summary
+from experiment_journal import open_journal
 
 METHODS = ('best', 'weighted', 'bm25', 'agent', 'none')
 
@@ -579,12 +580,10 @@ class Study:
                     attempt_floor = int(intervention.get('attempt_id') or 0)
                 except (TypeError, ValueError):
                     attempt_floor = 0
-                for line in (self.folder/'scores.jsonl').read_text(
-                        encoding='utf-8', errors='replace').splitlines():
+                for row in records(self.folder/'scores.jsonl'):
                     try:
-                        row = json.loads(line)
                         attempt_id = int(row.get('id', 0))
-                    except (json.JSONDecodeError, TypeError, ValueError):
+                    except (TypeError, ValueError):
                         continue
                     if attempt_id <= attempt_floor or not isinstance(row.get('passed'), bool):
                         continue
@@ -1003,13 +1002,8 @@ def run(args, monitor):
         old = signal.signal(signal.SIGTERM,stop)
         try:
             with monitor(None if args.no_web else args.port,args.open), \
-                    (folder/'scores.jsonl').open('a+',buffering=1) as log, \
-                    (folder/'sim.jsonl').open('a',buffering=1) as events:
-                if log.tell():
-                    log.seek(log.tell()-1)
-                    if log.read(1) != '\n':
-                        log.write('\n')
-                    log.seek(0,2)
+                    open_journal(folder/'scores.jsonl') as log, \
+                    open_journal(folder/'sim.jsonl') as events:
                 if handoff_state:
                     report(f"Loaded harness handoff · patch {handoff_state.get('patch_id', 'unknown')} · continuing the same run")
                     events.write(json.dumps({

@@ -5,6 +5,8 @@ import json
 import math
 import re
 
+from experiment_journal import iter_records
+
 from sim_trial import fingerprint
 
 
@@ -28,16 +30,7 @@ def read(path):
 
 
 def records(path):
-    if path.is_symlink() or not path.is_file():
-        return
-    with path.open() as stream:
-        for line in stream:
-            if not line.strip():
-                continue
-            try:
-                yield json.loads(line)
-            except json.JSONDecodeError:
-                continue
+    yield from iter_records(path)
 
 
 class Memory:

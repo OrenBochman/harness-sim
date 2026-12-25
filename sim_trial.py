@@ -11,6 +11,8 @@ from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 import zlib
 
+from experiment_journal import open_journal
+
 import parser_trial as trial
 from parser_preflight import apply_runtime, fix_joins
 from trial_control import blocks, Controller, Q4, Q9
@@ -203,8 +205,8 @@ def run(pages, expected, folder, attempts=160, baseline=None, *, models=MODELS,
     for model in models:
         budget = limit or (1024 if mode != 'full' and model.startswith('gemma4') else 560)
         controls[model] = Controller(POLICIES, mode, budget, limit is not None, adaptive)
-    with (folder/'scores.jsonl').open('x', buffering=1) as log, \
-            (folder/'sim.jsonl').open('x', buffering=1) as events:
+    with open_journal(folder/'scores.jsonl') as log, \
+            open_journal(folder/'sim.jsonl') as events:
         def event(stage, **payload):
             print(json.dumps(dict(id=current, model=model, stage=stage, **payload)), file=events)
 

@@ -15,6 +15,8 @@ from time import monotonic
 from urllib.request import Request, build_opener, ProxyHandler
 from zipfile import ZipFile
 
+from experiment_journal import append_record
+
 import pyarrow.parquet as pq
 from lexicon import chapters, DATA, digest
 
@@ -299,8 +301,7 @@ def run(pages, expected, folder, bandit=False):
             metadata.update(pulls=len(arm), mean_reward=sum(r['reward'] for r in arm)/len(arm))
         history.append(result)
         report = dict(attempt=attempt, seconds=round(monotonic()-started,2), **usage, **metadata, **result)
-        with (folder/'scores.jsonl').open('a') as log:
-            print(json.dumps(report),file=log)
+        append_record(folder/'scores.jsonl', report)
         print(json.dumps(report),flush=True)
         if result['passed']:
             break

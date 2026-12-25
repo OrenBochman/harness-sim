@@ -45,8 +45,12 @@ class CodexOllamaPlugin:
             raise ValueError("Codex Ollama model must be one model name")
         with tempfile.TemporaryDirectory(prefix="codex-ollama-") as output_dir:
             reply = Path(output_dir) / "reply.txt"
-            command = [str(self.wrapper), "codex", "exec", "--oss", "--model",
-                       self.model, "--json", "--ephemeral", "--sandbox", "read-only",
+            # Ollama's launcher supplies a Codex-compatible model catalog and
+            # profile. Direct `codex exec --oss --local-provider ollama` can
+            # fail while decoding Ollama's OpenAI-shaped /v1/models response.
+            command = [str(self.wrapper), "ollama", "launch", "codex",
+                       "--model", self.model, "--", "exec", "--json",
+                       "--ephemeral", "--sandbox", "read-only",
                        "--skip-git-repo-check", "-o", str(reply), "-"]
             run = subprocess.run(
                 command, cwd=self.repo, input=prompt, text=True,
@@ -465,16 +469,14 @@ class EventPlugin:
         self.events = []
         self.sink = options.get('sink')
         self.path = options.get('path')
-        self.stream = open(self.path, 'a', encoding='utf-8') if self.path else None
 
     def emit(self, kind: str, **payload: Any):
         from harness.events import RuntimeEvent
         event = RuntimeEvent(kind, payload).record()
         self.events.append(event)
-        if self.stream:
-            import json
-            self.stream.write(json.dumps(event, sort_keys=True, ensure_ascii=False) + '\n')
-            self.stream.flush()
+        if self.path:
+            from experiment_journal import append_record
+            append_record(self.path, event)
         if callable(self.sink):
             self.sink(event)
         return event
@@ -485,9 +487,6 @@ class EventPlugin:
     def dispose(self) -> None:
         self.events.clear()
         self.sink = None
-        if self.stream:
-            self.stream.close()
-            self.stream = None
         self.context = None
 
 

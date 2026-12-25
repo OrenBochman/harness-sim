@@ -50,6 +50,32 @@ attempt, or click an attempt to see the SIM input. IDs span both models.
 - memory-N.txt is a retrospective multi-message summary. Consult the numbered
   prompts for what was actually sent.
 
+## Segmented journal storage
+
+The active score, SIM, and learning JSONL files keep a 30-row append window.
+Full windows rotate to immutable segments and compact into Zstandard Parquet
+parts of about 1,020 rows. Readers combine Parquet history, pending segments,
+and the active JSONL tail. A segment is removed only after its Parquet part and
+manifest entry are committed.
+
+For a stopped run, convert any legacy monolithic journals with:
+
+```sh
+./experiment journal migrate --run meta-latest
+```
+
+List runs with scored records, excluding unscored runs, and query only scored
+rows with:
+
+```sh
+./experiment journal runs
+./experiment journal query --run meta-latest --stream scores.jsonl --scored-only --summary
+```
+
+`journal query --limit N` returns the newest N matching rows in chronological
+order. A zero score is still scored; rows without a score result are filtered
+out. The migration command refuses to run while the meta-study lock is held.
+
 The default is eight attempts per model, rotating Qwen and Gemma in one process.
 Each invocation starts empty. Select --model qwen or --model gemma for one.
 With --memory one, each call receives at most one historical experience.

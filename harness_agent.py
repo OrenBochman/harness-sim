@@ -33,6 +33,7 @@ from baml_contracts import EditProposal, parse_edit_response, parse_json_respons
 from harness import Context, run_agent
 from harness.contracts import get_contract
 from harness.prompts import apply_role_prompt, revision_id
+from experiment_journal import append_record, has_journal, iter_records
 
 
 # Models from local_models_use_cases.csv that are practical on an 8 GB GPU.
@@ -290,11 +291,7 @@ def collect_requests(path: str | Path) -> list[HarnessRequest]:
         raise ValueError("request ledger must not be a symlink")
     found: dict[str, HarnessRequest] = {}
     counts: Counter[str] = Counter()
-    for line in path.read_text(errors="replace").splitlines():
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for row in iter_records(path):
         candidates: list[Any] = []
         candidates.extend(row.get("harness_requests") or [])
         review = row.get("review") or {}
@@ -334,11 +331,7 @@ def collect_coder_reviews(path: str | Path) -> list[HarnessRequest]:
     _safe_path(path)
     found: dict[str, HarnessRequest] = {}
     counts: Counter[str] = Counter()
-    for line in path.read_text(errors="replace").splitlines():
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for row in iter_records(path):
         review = row.get("review") or {}
         text = _text(review.get("complaint") or review.get("fix"))
         if not text:
@@ -710,11 +703,7 @@ class HarnessImprovementLoop:
             if path.is_symlink() or not path.is_file():
                 return ""
             rows = []
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+            for row in iter_records(path):
                 if (isinstance(row, dict) and row.get("role") == "harness"
                         and row.get("request_id") == request_id
                         and row.get("event") in {"intervention", "intervention_followup"}):
@@ -790,8 +779,7 @@ class HarnessImprovementLoop:
             _safe_path(path)
             if path.is_symlink():
                 raise ValueError("simulation log must not be a symlink")
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({
+            append_record(path, {
                     "kind": "harness_to_harness_followup",
                     "request_id": request_id,
                     "parent_request_id": parent.request_id,
@@ -801,7 +789,7 @@ class HarnessImprovementLoop:
                     "model": model,
                     "plugin": f"{module}:{factory}",
                     "intent": parent.text,
-                }, sort_keys=True) + "\n")
+                })
         except (OSError, ValueError) as exc:
             self.report(f"Could not queue plugin integration follow-up: {exc}")
             return None
@@ -980,8 +968,7 @@ class HarnessImprovementLoop:
             _safe_path(path)
             if path.is_symlink():
                 raise ValueError("simulation log must not be a symlink")
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(message, sort_keys=True) + "\n")
+            append_record(path, message)
         except (OSError, ValueError) as exc:
             self.report(f"Could not persist harness retry state: {exc}")
 
@@ -990,21 +977,13 @@ class HarnessImprovementLoop:
         if sim_path is None:
             return
         path = Path(sim_path)
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not has_journal(path):
             return
         try:
-            with path.open("rb") as stream:
-                stream.seek(0, 2)
-                size = stream.tell()
-                stream.seek(max(0, size - 1_048_576))
-                lines = stream.read().decode("utf-8", "replace").splitlines()
-        except OSError:
+            rows = list(iter_records(path, limit=1000, newest_first=True))
+        except (OSError, ValueError):
             return
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        for row in reversed(rows):
             if not isinstance(row, dict):
                 continue
             request_id = str(row.get("request_id", ""))
@@ -1054,21 +1033,13 @@ class HarnessImprovementLoop:
         if sim_path is None:
             return ""
         path = Path(sim_path)
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not has_journal(path):
             return ""
         try:
-            with path.open("rb") as stream:
-                stream.seek(0, 2)
-                size = stream.tell()
-                stream.seek(max(0, size - 262144))
-                lines = stream.read().decode("utf-8", "replace").splitlines()
-        except OSError:
+            rows = iter_records(path, limit=300, newest_first=True)
+        except (OSError, ValueError):
             return ""
-        for line in reversed(lines):
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        for row in rows:
             if not isinstance(row, dict):
                 continue
             if (row.get("kind") == "harness_to_harness_retry"
@@ -1127,6 +1098,11 @@ class HarnessImprovementLoop:
             self.retry_count[request.request_id] += 1
             if isinstance(exc, HTTPError):
                 reason = f"harness model/contract error HTTPError {exc.code}: {exc.reason}"
+            elif isinstance(exc, subprocess.CalledProcessError):
+                detail = (exc.stderr or exc.stdout or str(exc)).strip().replace("\n", " ")[:240]
+                reason = f"harness model/contract error CalledProcessError exit {exc.returncode}"
+                if detail:
+                    reason += ": " + detail
             else:
                 detail = str(exc).strip().replace("\n", " ")[:180]
                 reason = f"harness model/contract error {type(exc).__name__}"
@@ -1180,8 +1156,7 @@ class HarnessImprovementLoop:
                 _safe_path(path)
                 if path.is_symlink():
                     raise ValueError("simulation log must not be a symlink")
-                with path.open("a", encoding="utf-8") as stream:
-                    stream.write(json.dumps({
+                append_record(path, {
                         "kind": "harness_to_harness_promoted",
                         "request_id": request.request_id,
                         "source_attempt": request.source_attempt,
@@ -1207,7 +1182,7 @@ class HarnessImprovementLoop:
                                            if self.last_update.get("action") == "update_prompt" else None),
                         "files": re.findall(r"^\+\+\+ b/(.+)$", patch, re.M),
                         "request_count": request.count,
-                    }, sort_keys=True) + "\n")
+                    })
             except (OSError, ValueError) as exc:
                 self.report(f"Could not persist harness promotion state: {exc}")
         if self.last_update.get("action") == "update_prompt":
@@ -1296,11 +1271,10 @@ class HarnessImprovementLoop:
             _safe_path(path)
             if path.is_symlink():
                 raise ValueError("simulation log must not be a symlink")
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({
+            append_record(path, {
                     "kind": "harness_to_harness_followup_completed",
                     "request_id": request_id,
-                }, sort_keys=True) + "\n")
+                })
         except (OSError, ValueError) as exc:
             self.report(f"Could not persist plugin integration completion: {exc}")
 
@@ -1317,14 +1291,13 @@ class HarnessImprovementLoop:
             _safe_path(path)
             if path.is_symlink():
                 raise ValueError("simulation log must not be a symlink")
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({
+            append_record(path, {
                     "kind": "harness_to_harness_rolled_back",
                     "request_id": request_id,
                     "patch_id": patch_id,
                     "reason": reason[:500],
                     "next_block": next_block,
-                }, sort_keys=True) + "\n")
+                })
         except (OSError, ValueError) as exc:
             self.report(f"Could not persist harness rollback state: {exc}")
 

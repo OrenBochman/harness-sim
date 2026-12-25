@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import fcntl
 import sim_links
 import code_value
+from experiment_journal import iter_records, signature as journal_signature
 from functools import lru_cache
 import json
 import os
@@ -45,6 +46,8 @@ def tail(path, limit):
 
 def file_signature(path):
     """Cheap change detection used by the live monitor."""
+    if path.name.endswith('.jsonl'):
+        return journal_signature(path)
     try:
         stat = path.stat()
     except OSError:
@@ -53,23 +56,13 @@ def file_signature(path):
 
 
 def records(path):
-    if path.is_symlink() or not path.is_file():
-        return
-    with path.open() as stream:
-        for line in stream:
-            try:
-                yield json.loads(line)
-            except json.JSONDecodeError:
-                continue  # An append may still be in progress.
+    yield from iter_records(path)
 
 
 def limited_records(path, limit):
     """Decode only the recent ledger tail for a live monitor response."""
-    for line in tail(path, limit):
-        try:
-            yield json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    rows = list(iter_records(path, limit=limit, newest_first=True))
+    yield from reversed(rows)
 
 
 def runtime_events(folder, limit=200):
@@ -158,6 +151,9 @@ def _research_fields():
 
 
 def _append_research(cache, row):
+    row_id = row.get('id', row.get('attempt'))
+    if isinstance(row_id, int):
+        cache['last_id'] = max(cache.get('last_id', 0), row_id)
     if not row.get('helper'):
         return
     item = {k:row[k] for k in _research_fields() if k in row}
@@ -174,33 +170,25 @@ def _append_research(cache, row):
 def _scan_archive(folder):
     """Build or incrementally extend the compact SIM archive cache."""
     key = folder.name
+    path = folder/'scores.jsonl'
+    current_signature = journal_signature(path)
     with _ARCHIVE_LOCK:
         cache = _ARCHIVE_CACHE.get(key)
         if cache and cache.get('scanning'):
             return cache
         if cache and cache.get('ready'):
-            try:
-                size = (folder/'scores.jsonl').stat().st_size
-            except OSError:
-                return cache
-            if size <= cache['offset']:
+            if cache.get('signature') == current_signature:
                 return cache
             cache['scanning'] = True
         else:
             cache = dict(folder=folder, history=[], metrics={}, replay=code_value.Replay(),
-                         offset=0, ready=False, scanning=True)
+                         last_id=0, signature=None, ready=False, scanning=True)
             _ARCHIVE_CACHE[key] = cache
     try:
-        path = folder/'scores.jsonl'
-        with path.open() as stream:
-            stream.seek(cache['offset'])
-            for line in stream:
-                try:
-                    _append_research(cache,json.loads(line))
-                except json.JSONDecodeError:
-                    continue
-            cache['offset'] = stream.tell()
+        for row in iter_records(path, after_id=cache.get('last_id', 0)):
+            _append_research(cache, row)
         cache['traces'] = sim_links.lineage(cache['history'],cache['metrics'])
+        cache['signature'] = current_signature
         cache['ready'] = True
     finally:
         with _ARCHIVE_LOCK:
@@ -215,7 +203,7 @@ def _start_archive_scan(folder):
         if cache and (cache.get('ready') or cache.get('scanning')):
             return cache
         cache = dict(folder=folder, history=[], metrics={}, replay=code_value.Replay(),
-                     offset=0, ready=False, scanning=False)
+                     last_id=0, signature=None, ready=False, scanning=False)
         _ARCHIVE_CACHE[key] = cache
     def worker():
         try:
@@ -267,7 +255,7 @@ def research(folder, version, limit=0):
 
 
 def analytics(folder, progress, number=None):
-    version = (folder/'scores.jsonl').stat().st_mtime_ns
+    version = journal_signature(folder/'scores.jsonl')
     live = active_study(folder)
     # Replaying a large historical ledger in the request thread can outlast
     # the browser's poll timeout. Build it in the background for both live
@@ -367,11 +355,15 @@ def snapshot(name='', number='', value=''):
     def activity(folder):
         stamps = [folder.stat().st_mtime_ns]
         for filename in ('scores.jsonl','run.log','runtime-events.jsonl','progress.json'):
-            try:
-                stamps.append((folder/filename).stat().st_mtime_ns)
-            except OSError:
-                pass
-        return max(stamps)
+            signature = file_signature(folder/filename)
+            if isinstance(signature, tuple) and signature and isinstance(signature[0], tuple):
+                stamps.extend(item[0] for item in signature
+                              if isinstance(item, tuple) and item and isinstance(item[0], int))
+            elif isinstance(signature, tuple) and signature and isinstance(signature[0], int):
+                stamps.append(signature[0])
+            elif isinstance(signature, int):
+                stamps.append(signature)
+        return max(stamp for stamp in stamps if isinstance(stamp, int))
     # A full browser reload clears the selected run. Follow the freshest
     # ledger so a live meta study remains selected even when `latest` points
     # at an older single-book run.
@@ -385,11 +377,12 @@ def snapshot(name='', number='', value=''):
     live = bool(meta.get('meta') and active_study(folder))
     rows = []
     row_limit = _LIVE_HISTORY_LIMIT if live else 500
-    for line in tail(folder/'scores.jsonl',row_limit) if meta.get('meta') else read(folder/'scores.jsonl').splitlines():
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    source = (iter_records(folder/'scores.jsonl', limit=row_limit, newest_first=True)
+              if meta.get('meta') else iter_records(folder/'scores.jsonl'))
+    rows_source = list(source)
+    if meta.get('meta'):
+        rows_source.reverse()
+    for row in rows_source:
         row.setdefault('id', len(rows)+1)
         row.setdefault('model', 'qwen2.5-coder:7b')
         row.setdefault('metric_version','legacy-distinct-v1' if row.get('expected') else 'unscored')

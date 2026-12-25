@@ -1,16 +1,20 @@
 """Run locally from the project root or browse previous experiments."""
 import argparse
+from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime
 import json
 import os
+from pathlib import Path
 import sys
 import traceback
+import fcntl
 from threading import Thread
 import webbrowser
 
 import dashboard
 import sim_trial as sim
+from experiment_journal import has_journal, iter_records, migrate_run, scored_count
 
 
 @contextmanager
@@ -82,6 +86,69 @@ def start(args):
     return 0
 
 
+def journal_command(args):
+    if args.journal_action == 'runs':
+        result = []
+        for folder in sorted(dashboard.ROOT.iterdir(), key=lambda item: item.name):
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            scores = folder / 'scores.jsonl'
+            if not has_journal(scores):
+                continue
+            count = scored_count(scores)
+            if count or args.include_unscored:
+                result.append({'run': folder.name, 'scored_rows': count})
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    run_path = Path(args.run)
+    if not run_path.is_absolute():
+        run_path = dashboard.ROOT / run_path
+    run_path = run_path.resolve()
+    if not run_path.is_relative_to(dashboard.ROOT.resolve()):
+        raise ValueError('journal commands must stay under the experiment runs root')
+    if args.journal_action == 'migrate':
+        lock_path = dashboard.ROOT / '.meta.lock'
+        with lock_path.open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError('stop the active meta experiment before migrating its journals') from exc
+            result = migrate_run(run_path)
+        print(json.dumps(result, sort_keys=True))
+        return 0
+
+    path = run_path / args.stream
+    rows = list(iter_records(path, limit=args.limit, newest_first=args.limit is not None,
+                             scored_only=args.scored_only))
+    if args.limit is not None:
+        rows.reverse()
+    if args.summary:
+        groups = defaultdict(list)
+        for row in rows:
+            groups[str(row.get('book', 'unassigned'))].append(row)
+        summary = {}
+        for book, items in sorted(groups.items()):
+            quality = [float(r['quality']) for r in items
+                       if isinstance(r.get('quality'), (int, float))]
+            rewards = [float(r['reward']) for r in items
+                       if isinstance(r.get('reward'), (int, float))]
+            summary[book] = {
+                'rows': len(items),
+                'scored': sum(isinstance(r.get('passed'), bool)
+                              or any(isinstance(r.get(k), (int, float))
+                                     for k in ('quality', 'reward', 'score', 'exact_f1'))
+                              for r in items),
+                'passed': sum(r.get('passed') is True for r in items),
+                'mean_quality': sum(quality) / len(quality) if quality else None,
+                'mean_reward': sum(rewards) / len(rewards) if rewards else None,
+            }
+        print(json.dumps(summary, sort_keys=True))
+    else:
+        for row in rows:
+            print(json.dumps(row, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def main():
     os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
@@ -104,6 +171,20 @@ def main():
     lab.add_argument('--seeds',type=int,default=10)
     lab.add_argument('--model',help='Optional Ollama model for cached next-token probabilities')
     watch = sub.add_parser('watch', help='Browse local results until Ctrl-C')
+    journal = sub.add_parser('journal', help='Migrate and query segmented experiment journals')
+    journal_sub = journal.add_subparsers(dest='journal_action', required=True)
+    migrate = journal_sub.add_parser('migrate', help='Migrate stopped run JSONL journals to Parquet')
+    migrate.add_argument('--run', default='meta-latest')
+    query = journal_sub.add_parser('query', help='Read journal rows with optional scored-only filtering')
+    query.add_argument('--run', default='meta-latest')
+    query.add_argument('--stream', choices=('scores.jsonl', 'sim.jsonl',
+                       'runtime-events.jsonl', 'coder-learning.jsonl',
+                       'harness-learning.jsonl'), default='scores.jsonl')
+    query.add_argument('--limit', type=int)
+    query.add_argument('--scored-only', action='store_true')
+    query.add_argument('--summary', action='store_true', help='Summarize by book without printing task text')
+    runs = journal_sub.add_parser('runs', help='List scored runs, filtering out empty/unscored runs')
+    runs.add_argument('--include-unscored', action='store_true')
     meta = sub.add_parser('meta', help='Continuous multi-book harness experiment')
     meta.add_argument('--books', default='all', help='all or comma-separated book numbers')
     meta.add_argument('--model', choices=sim.MODEL_SETS, default=None,
@@ -176,6 +257,11 @@ def main():
         from meta_memory import records
         hurdle.report(records(dashboard.ROOT/'meta-latest'/'scores.jsonl'))
         return 0
+    if args.action == 'journal':
+        try:
+            return journal_command(args)
+        except (OSError, RuntimeError, ValueError) as exc:
+            cli.error(f'Journal operation stopped · {exc}')
     if args.action=='testgen':
         import mutation_tests
         if args.attempts<0:

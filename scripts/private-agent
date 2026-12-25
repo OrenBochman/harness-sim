@@ -6,5 +6,5 @@ cd "$root"
 test ! -L data || { echo "Refusing a symlinked data directory" >&2; exit 1; }
 mkdir -p data
 if [ "$#" -eq 0 ]; then set -- codex; fi
-exec bwrap --die-with-parent --bind / / --unshare-pid --proc /proc \
+exec bwrap --die-with-parent --bind / / --dev /dev --unshare-pid --proc /proc \
   --tmpfs "$root/data" --remount-ro "$root/data" --chdir "$root" -- "$@"

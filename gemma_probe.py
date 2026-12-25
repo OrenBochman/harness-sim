@@ -5,15 +5,15 @@ import json
 from pathlib import Path
 from time import monotonic
 import sim_trial as sim
+from experiment_journal import iter_records, open_journal
 
 
 def replay(source, target, attempts, controls=False):
     history = []
     base = (source/'initial.txt').read_text()
     target.mkdir(mode=0o700, parents=True, exist_ok=False)
-    with (target/'scores.jsonl').open('x', buffering=1) as log:
-        for line in (source/'scores.jsonl').read_text().splitlines():
-            row = json.loads(line)
+    with open_journal(target/'scores.jsonl') as log:
+        for row in iter_records(source/'scores.jsonl'):
             n = row['id']
             if row['model'] == 'gemma4:e4b' and row['attempt'] in attempts:
                 policy = next(p for p in sim.POLICIES if p[0] == row['policy'])

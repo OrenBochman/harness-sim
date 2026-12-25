@@ -66,8 +66,9 @@ the private data mask.
   --harness-backend codex-ollama --harness-model qwen2.5-coder:7b
 ```
 
-Codex's local Ollama mode uses the `--oss` interface documented by
-[Ollama's Codex integration guide](https://github.com/ollama/ollama/blob/main/docs/integrations/codex.mdx).
+The adapter invokes `ollama launch codex` with `exec` arguments. Ollama's
+launcher refreshes the model catalog and supplies a Codex profile for the
+session, as described in [Ollama's Codex integration guide](https://github.com/ollama/ollama/blob/main/docs/integrations/codex.mdx).
 
 ## Local experiment monitor
 

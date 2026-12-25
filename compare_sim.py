@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+from experiment_journal import iter_records
 
 
 def summarize(rows):
@@ -30,7 +31,7 @@ def summarize(rows):
 
 
 def read(folder):
-    return [json.loads(line) for line in (folder/'scores.jsonl').read_text().splitlines()]
+    return list(iter_records(folder/'scores.jsonl'))
 
 
 def compare(folder, baseline):
